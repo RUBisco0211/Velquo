@@ -1,7 +1,11 @@
 # Velquo Bug Fixes & Hardening
 
+Historical review of the predecessor application. Web-UI, updater and old
+source-location references below are archival, not the current GPUI work list.
+Current architecture and validation live in [architecture.md](architecture.md).
+
 Source: full codebase review (Nov 2026).  
-Static checks pass (`cargo check`, `bun check`, ESLint); items below are runtime, security, logic, and state issues.
+The predecessor's static checks passed (`cargo check`, TypeScript, ESLint); items below are runtime, security, logic, and state issues.
 
 ## Critical — Security
 
@@ -111,4 +115,4 @@ Static checks pass (`cargo check`, `bun check`, ESLint); items below are runtime
 - [ ] Test macOS notification click/highlight/dismiss with an ID containing `org.kde.kdeconnect_tp::`.
 - [ ] Test SFTP “not configured” path; verify the dedicated UI appears.
 - [ ] Test update check with the network disabled; verify an error state, not “latest version”.
-- [ ] Run `cargo clippy -- -D warnings`, `cargo fmt --check`, `bun check`, and ESLint after fixes.
+- [ ] Run `cargo clippy -- -D warnings`, `cargo fmt --check`, and the predecessor's frontend checks after fixes.

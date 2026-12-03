@@ -1,141 +1,59 @@
-# Releasing a New Version of Velquo
+# Releasing the native macOS application
 
-This guide walks through the complete end-to-end process for bumping the version of **Velquo**, building signed macOS release & auto-updater artifacts, generating `latest.json`, and publishing a GitHub Release so existing users receive automatic in-app updates.
+The package version is defined in the root `Cargo.toml`. Update it and the root
+lockfile together:
 
----
-
-## Step 1: Bump the Version Number (2 Files Only)
-
-Velquo defines its version in **only two files** (both `src-tauri/tauri.conf.json` and the React **About** section read from these automatically):
-
-1. **`package.json`**
-   ```json
-   {
-     "name": "velquo",
-     "version": "0.3.0"
-   }
-   ```
-2. **`src-tauri/Cargo.toml`**
-   ```toml
-   [package]
-   name = "velquo"
-   version = "0.3.0"
-   ```
-
-_(Do not add a `"version"` field to `src-tauri/tauri.conf.json` — Tauri automatically inherits the version from `src-tauri/Cargo.toml` / `package.json`)._
-
----
-
-## Step 2: Build the Signed macOS Release & Updater Artifacts
-
-Tauri's built-in updater (`tauri-plugin-updater`) requires `TAURI_SIGNING_PRIVATE_KEY` to be set in your shell environment when running `bun run bundle` so it can sign the `.app.tar.gz` update archive with your private key (`~/.tauri/velquo.key`).
-
-Run the following command from the repository root:
-
-```bash
-export TAURI_SIGNING_PRIVATE_KEY="$(cat ~/.tauri/velquo.key)"
-export TAURI_SIGNING_PRIVATE_KEY_PASSWORD=""
-
-bun run bundle
+```sh
+python3 scripts/update-version.py 1.5.0
 ```
 
-### What `bun run bundle` Generates
+The helper does not build, sign, tag, push or publish anything. Review its
+`Cargo.toml` and `Cargo.lock` changes before committing.
 
-Inside `src-tauri/target/release/bundle/`, Tauri produces:
+## Validate
 
-1. **DMG Installer (for new users downloading from GitHub Releases):**
-   - `src-tauri/target/release/bundle/dmg/Velquo_<VERSION>_aarch64.dmg`
-2. **macOS App Bundle & Signed Updater Archive (for in-app auto-updates):**
-   - `src-tauri/target/release/bundle/macos/Velquo.app`
-   - `src-tauri/target/release/bundle/macos/Velquo.app.tar.gz` _(downloaded by the auto-updater)_
-   - `src-tauri/target/release/bundle/macos/Velquo.app.tar.gz.sig` _(cryptographic Minisign signature)_
-
----
-
-## Step 3: Create `latest.json` for the Auto-Updater
-
-Velquo checks `https://github.com/vsnthdev/Velquo/releases/latest/download/latest.json` on launch, every 8 hours in the background, and whenever a user clicks **Check now** in **Settings → Check for updates**.
-
-Create `latest.json` using the signature generated in `src-tauri/target/release/bundle/macos/Velquo.app.tar.gz.sig`:
-
-```bash
-VERSION="0.3.0"
-SIG="$(cat src-tauri/target/release/bundle/macos/Velquo.app.tar.gz.sig)"
-PUB_DATE="$(date -u +"%Y-%m-%dT%H:%M:%SZ")"
-
-cat <<EOF > latest.json
-{
-  "version": "${VERSION}",
-  "notes": "Bug fixes and performance improvements.",
-  "pub_date": "${PUB_DATE}",
-  "platforms": {
-    "darwin-aarch64": {
-      "signature": "${SIG}",
-      "url": "https://github.com/vsnthdev/Velquo/releases/download/v${VERSION}/Velquo.app.tar.gz"
-    }
-  }
-}
-EOF
+```sh
+cargo fmt --all -- --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
+cargo run --locked -- --check-assets
+plutil -lint packaging/macos/Info.plist
 ```
 
-### Important Fields in `latest.json`
+The Rust test suite includes catalog parity checks for all six translations. Use
+the native smoke example described in [architecture.md](architecture.md) for
+appearance/vibrancy changes. Check device workflows and launch-on-startup from
+the packaged application before a release.
 
-- **`"version"`:** Must match the new version in `package.json` and `src-tauri/Cargo.toml` (e.g., `"0.3.0"`).
-- **`"notes"`:** Shown inside Velquo's **Update available** dialog box before the user clicks **Update now**.
-- **`"platforms.darwin-aarch64.signature"`:** Must be the **exact string content** of `Velquo.app.tar.gz.sig` (not a file path or URL).
-- **`"platforms.darwin-aarch64.url"`:** Must point to the `Velquo.app.tar.gz` asset uploaded to that GitHub Release tag (`v0.3.0`).
+## Package with GitHub Actions
 
----
+Commit the version change, then push a matching tag:
 
-## Step 4: Commit, Tag, and Publish the GitHub Release
+```sh
+git tag v1.5.0
+git push origin v1.5.0
+```
 
-1. **Commit the version bump and push the tag:**
+`.github/workflows/package.yml` builds `aarch64-apple-darwin`, verifies that the
+tag matches `Cargo.toml`, and produces:
 
-   ```bash
-   git add package.json src-tauri/Cargo.toml src-tauri/Cargo.lock
-   git commit -m "chore: release v0.3.0"
-   git tag v0.3.0
-   git push origin main --tags
-   ```
+- `Velquo.app` (ad-hoc signed and verified)
+- `Velquo.app.zip`
+- `Velquo_<VERSION>_aarch64.dmg`
+- The adjacent `.dmg.sha256` checksum file
 
-2. **Create the GitHub Release with all 3 required files:**
-   Upload the `.dmg`, `Velquo.app.tar.gz`, and `latest.json` to the `v0.3.0` release (either via the GitHub web UI or using the GitHub CLI `gh`):
+The workflow uploads these as build artifacts and, for a `v*` tag, publishes a
+GitHub release with generated notes. A manual `workflow_dispatch` run performs
+the same build and uploads artifacts without creating a release. Tags containing
+a hyphen, such as `v1.5.0-beta.1`, are marked as prereleases.
 
-   ```bash
-   gh release create v0.3.0 \
-     "src-tauri/target/release/bundle/dmg/Velquo_0.3.0_aarch64.dmg" \
-     "src-tauri/target/release/bundle/macos/Velquo.app.tar.gz" \
-     "latest.json" \
-     --title "Velquo v0.3.0" \
-     --notes "Bug fixes and performance improvements."
-   ```
+The app's update check reads this fork's latest stable GitHub release. Keep tags
+aligned with the package version, for example `v1.5.0` for version `1.5.0`.
+There is no separate updater manifest or automatic binary installer.
 
-3. **Clean up the local `latest.json` file (optional):**
-   ```bash
-   rm -f latest.json
-   ```
+## Signing
 
----
-
-## Step 5: Automatic Homebrew Tap Update
-
-Once the GitHub Release is published (and `Velquo_<VERSION>_aarch64.dmg` is attached), [`.github/workflows/homebrew.yml`](../.github/workflows/homebrew.yml) runs automatically on `release: [published]`:
-
-1. Downloads `Velquo_<VERSION>_aarch64.dmg` from the release and computes its SHA-256 checksum.
-2. Updates `version` and `sha256` in `Casks/velquo.rb` inside [`vsnthdev/homebrew-tap`](https://github.com/vsnthdev/homebrew-tap) using the `HOMEBREW_TAP_TOKEN` repository secret.
-3. Commits and pushes the updated cask so `brew upgrade --cask vsnthdev/tap/velquo` picks up the new version.
-
-_(If you ever need to re-run it manually for an existing release tag, trigger **Actions → Update Homebrew Tap → Run workflow** and enter the version without the leading `v`.)_
-
----
-
-## Release Checklist Summary
-
-| #    | Item                                                                                                         | Path / Location                                       |
-| :--- | :----------------------------------------------------------------------------------------------------------- | :---------------------------------------------------- |
-| 1    | Bump `"version"` in `package.json`                                                                           | `package.json`                                        |
-| 2    | Bump `version` in `Cargo.toml`                                                                               | `src-tauri/Cargo.toml`                                |
-| 3    | Export `TAURI_SIGNING_PRIVATE_KEY` & run `bun run bundle`                                                    | `~/.tauri/velquo.key`                                 |
-| 4    | Generate `latest.json` with `Velquo.app.tar.gz.sig` content                                                  | `./latest.json`                                       |
-| 5    | Upload `Velquo_<VERSION>_aarch64.dmg`, `Velquo.app.tar.gz`, and `latest.json` to GitHub Release `v<VERSION>` | `github.com/vsnthdev/Velquo/releases`                 |
-| 6    | Verify **Update Homebrew Tap** GitHub Action succeeds                                                        | `github.com/vsnthdev/Velquo/actions` (`homebrew.yml`) |
+CI uses ad-hoc signing because no Developer ID identity is configured. Downloaded
+builds may therefore require explicit approval in System Settings. For a public
+release, add Developer ID signing and notarization to the packaging workflow
+before distributing the artifacts.
