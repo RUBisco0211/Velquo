@@ -32,8 +32,8 @@ Omit `--show` for a tray-only launch. Closing windows keeps the tray and device
 services running; quit from the tray to stop the process.
 
 Packaging runs in GitHub Actions. Bump the version with
-`python3 scripts/update-version.py 1.5.0`, commit the manifest and lockfile, then
-push a matching `v1.5.0` tag. The workflow builds an ad-hoc-signed `.app`, DMG,
+`python3 scripts/update-version.py 2.0.0`, commit the manifest and lockfile, then
+push a matching `v2.0.0` tag. The workflow builds an ad-hoc-signed `.app`, DMG,
 ZIP and checksum, uploads them as workflow artifacts, and publishes the GitHub
 release. A manual workflow run produces the artifacts without publishing.
 
