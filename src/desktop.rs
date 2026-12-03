@@ -1,0 +1,491 @@
+use crate::ui::{FileBrowser, MainView, Route, UpdateView};
+use crate::{i18n, kdeconnect::daemon::KdeConnectDaemon, logger::AppLogger, runtime};
+use gpui_kit::*;
+use std::{
+    collections::HashMap,
+    path::PathBuf,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
+};
+use tray_icon::{
+    menu::{Menu as TrayMenu, MenuEvent, MenuItem as TrayMenuItem, PredefinedMenuItem},
+    TrayIcon, TrayIconBuilder,
+};
+
+pub enum Message {
+    Event(String, serde_json::Value),
+    Dispatch(Box<dyn FnOnce() + Send>),
+    Open(Option<Route>),
+    Close(String),
+    Tray(Vec<(String, String, String)>),
+    Browse(String, String),
+    Update,
+    Closed(WindowId),
+    Quit,
+}
+
+#[derive(Clone)]
+pub struct Bridge {
+    pub sender: async_channel::Sender<Message>,
+    pending: Arc<AtomicBool>,
+    focused: Arc<AtomicBool>,
+}
+
+impl Bridge {
+    pub fn send(&self, message: Message) {
+        let _ = self.sender.try_send(message);
+    }
+    pub fn set_focused(&self, focused: bool) {
+        self.focused.store(focused, Ordering::Release);
+    }
+}
+
+impl runtime::DesktopHost for Bridge {
+    fn emit(&self, event: &str, payload: serde_json::Value) {
+        // Transfer progress may be frequent. Queue one invalidation, never snapshots.
+        if event == "velquo://state-updated" && self.pending.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        self.send(Message::Event(event.to_string(), payload));
+    }
+    fn dispatch(&self, callback: Box<dyn FnOnce() + Send>) {
+        self.send(Message::Dispatch(callback));
+    }
+    fn open_main(&self) {
+        self.send(Message::Open(None));
+    }
+    fn close_window(&self, label: &str) {
+        self.send(Message::Close(label.to_string()));
+    }
+    fn main_window_focused(&self) -> bool {
+        self.focused.load(Ordering::Acquire)
+    }
+    fn refresh_tray(&self, devices: Vec<(String, String, String)>) {
+        self.send(Message::Tray(devices));
+    }
+}
+
+gpui_kit::actions!(velquo, [Quit, About, CheckUpdates, CloseWindow]);
+
+struct Desktop {
+    daemon: Arc<KdeConnectDaemon>,
+    bridge: Bridge,
+    tray: Option<TrayIcon>,
+    main: Option<(AnyWindowHandle, WeakEntity<MainView>)>,
+    files: HashMap<String, AnyWindowHandle>,
+    updater: Option<AnyWindowHandle>,
+}
+
+fn activation_policy(visible: bool) {
+    use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy};
+    if let Some(mtm) = objc2_foundation::MainThreadMarker::new() {
+        let app = NSApplication::sharedApplication(mtm);
+        app.setActivationPolicy(if visible {
+            NSApplicationActivationPolicy::Regular
+        } else {
+            NSApplicationActivationPolicy::Accessory
+        });
+    }
+}
+
+fn menus(cx: &mut App) {
+    cx.set_menus(vec![
+        Menu {
+            name: "Velquo".into(),
+            disabled: false,
+            items: vec![
+                MenuItem::action(i18n::tr_current("native.menu.about"), About),
+                MenuItem::action(
+                    i18n::tr_current("native.menu.checkForUpdates"),
+                    CheckUpdates,
+                ),
+                MenuItem::separator(),
+                MenuItem::action(i18n::tr_current("native.tray.quit"), Quit),
+            ],
+        },
+        Menu {
+            name: i18n::tr_current("native.menu.file").into(),
+            disabled: false,
+            items: vec![MenuItem::action("Close Window", CloseWindow)],
+        },
+        Menu {
+            name: i18n::tr_current("native.menu.edit").into(),
+            disabled: false,
+            items: vec![
+                MenuItem::os_action("Undo", gpui_kit::base::input::Undo, OsAction::Undo),
+                MenuItem::os_action("Redo", gpui_kit::base::input::Redo, OsAction::Redo),
+                MenuItem::separator(),
+                MenuItem::os_action("Cut", gpui_kit::base::input::Cut, OsAction::Cut),
+                MenuItem::os_action("Copy", gpui_kit::base::input::Copy, OsAction::Copy),
+                MenuItem::os_action("Paste", gpui_kit::base::input::Paste, OsAction::Paste),
+                MenuItem::os_action(
+                    "Select All",
+                    gpui_kit::base::input::SelectAll,
+                    OsAction::SelectAll,
+                ),
+            ],
+        },
+    ]);
+}
+
+impl Desktop {
+    fn open_main(&mut self, route: Option<Route>, cx: &mut App) {
+        activation_policy(true);
+        if let Some((handle, view)) = &self.main {
+            if handle
+                .update(cx, |_, window, _| window.activate_window())
+                .is_ok()
+            {
+                if let Some(route) = route {
+                    let _ = view.update(cx, |v, cx| v.navigate(route, cx));
+                }
+                cx.activate(true);
+                return;
+            }
+        }
+        let daemon = self.daemon.clone();
+        let bridge = self.bridge.clone();
+        match gpui_kit::open_window(
+            WindowOptions {
+                window_bounds: Some(WindowBounds::centered(None, size(px(860.), px(560.)), cx)),
+                window_min_size: Some(size(px(760.), px(500.))),
+                is_resizable: false,
+                window_background: WindowBackgroundAppearance::Transparent,
+                titlebar: Some(TitlebarOptions {
+                    title: Some("Velquo".into()),
+                    appears_transparent: true,
+                    ..Default::default()
+                }),
+                ..Default::default()
+            },
+            cx,
+            |window, cx| cx.new(|cx| MainView::new(daemon, bridge, route, window, cx)),
+        ) {
+            Ok((handle, view)) => {
+                let _ = handle.update(cx, |_, window, cx| {
+                    // Native sidebar material lives behind the Metal rendering view.
+                    match crate::window_effect::install_sidebar_vibrancy(window, cx) {
+                        Ok(()) => (),
+                        Err(error) => log::warn!("[gpui] Sidebar vibrancy unavailable: {error}"),
+                    }
+                });
+                self.main = Some((handle, view.downgrade()));
+            }
+            Err(error) => log::error!("[gpui] Could not open main window: {error:#}"),
+        }
+        crate::macos_notify::apply_macos_dock_icon_on_main_thread();
+        cx.activate(true);
+    }
+
+    fn rebuild_tray(&mut self, devices: Vec<(String, String, String)>) {
+        let result = (|| -> anyhow::Result<TrayMenu> {
+            let menu = TrayMenu::new();
+            menu.append(&TrayMenuItem::with_id(
+                "open",
+                i18n::tr_current("native.tray.openWindow"),
+                true,
+                None,
+            ))?;
+            menu.append(&PredefinedMenuItem::separator())?;
+            for (id, name, _) in devices {
+                menu.append(&TrayMenuItem::with_id(
+                    format!("device:{id}"),
+                    name,
+                    true,
+                    None,
+                ))?;
+            }
+            menu.append(&TrayMenuItem::with_id(
+                "pair",
+                i18n::tr_current("native.tray.pairNewDevice"),
+                true,
+                None,
+            ))?;
+            menu.append(&PredefinedMenuItem::separator())?;
+            menu.append(&TrayMenuItem::with_id(
+                "quit",
+                i18n::tr_current("native.tray.quit"),
+                true,
+                None,
+            ))?;
+            Ok(menu)
+        })();
+        match result {
+            Ok(menu) => {
+                if let Some(tray) = &self.tray {
+                    tray.set_menu(Some(Box::new(menu)));
+                } else {
+                    let icon = image::load_from_memory(include_bytes!("../assets/icons/tray.png"))
+                        .expect("embedded tray icon")
+                        .into_rgba8();
+                    let (w, h) = icon.dimensions();
+                    self.tray = TrayIconBuilder::new()
+                        .with_tooltip("Velquo")
+                        .with_icon(tray_icon::Icon::from_rgba(icon.into_raw(), w, h).unwrap())
+                        .with_icon_as_template(true)
+                        .with_menu(Box::new(menu))
+                        .build()
+                        .map_err(|error| log::error!("[tray] {error}"))
+                        .ok();
+                }
+            }
+            Err(error) => log::error!("[tray] {error:#}"),
+        }
+    }
+
+    fn message(&mut self, message: Message, cx: &mut App) {
+        match message {
+            Message::Dispatch(callback) => callback(),
+            Message::Open(route) => self.open_main(route, cx),
+            Message::Quit => cx.quit(),
+            Message::Tray(devices) => {
+                self.rebuild_tray(devices);
+                menus(cx);
+            }
+            Message::Closed(id) => {
+                if self.main.as_ref().is_some_and(|(h, _)| h.window_id() == id) {
+                    self.main = None;
+                    self.bridge.focused.store(false, Ordering::Release);
+                    crate::macos_notify::set_active_notification_device(None);
+                }
+                self.files.retain(|_, h| h.window_id() != id);
+                if self.updater.is_some_and(|h| h.window_id() == id) {
+                    self.updater = None;
+                }
+                if cx.windows().is_empty() {
+                    activation_policy(false);
+                }
+            }
+            Message::Close(label) => {
+                if let Some(handle) = self.files.remove(&label) {
+                    let _ = handle.update(cx, |_, window, _| window.remove_window());
+                }
+            }
+            Message::Browse(id, name) => {
+                if !self.daemon.is_device_paired(&id) {
+                    return;
+                }
+                let label = crate::kdeconnect::sftp::sftp_window_label(&id);
+                if let Some(handle) = self.files.get(&label) {
+                    if handle.update(cx, |_, w, _| w.activate_window()).is_ok() {
+                        return;
+                    }
+                }
+                activation_policy(true);
+                let daemon = self.daemon.clone();
+                let title = i18n::tr_current_with("native.windowTitle.files", &[("device", &name)]);
+                if let Ok((handle, _)) = gpui_kit::open_window(
+                    WindowOptions {
+                        window_bounds: Some(WindowBounds::centered(
+                            None,
+                            size(px(760.), px(520.)),
+                            cx,
+                        )),
+                        window_min_size: Some(size(px(560.), px(360.))),
+                        titlebar: Some(TitlebarOptions {
+                            title: Some(title.into()),
+                            ..Default::default()
+                        }),
+                        ..Default::default()
+                    },
+                    cx,
+                    |window, cx| cx.new(|cx| FileBrowser::new(daemon, id, name, window, cx)),
+                ) {
+                    self.files.insert(label, handle);
+                }
+                cx.activate(true);
+            }
+            Message::Update => {
+                if let Some(handle) = self.updater {
+                    if handle.update(cx, |_, w, _| w.activate_window()).is_ok() {
+                        return;
+                    }
+                }
+                activation_policy(true);
+                let daemon = self.daemon.clone();
+                self.updater = gpui_kit::open_window(
+                    WindowOptions {
+                        window_bounds: Some(WindowBounds::centered(
+                            None,
+                            size(px(480.), px(420.)),
+                            cx,
+                        )),
+                        titlebar: Some(TitlebarOptions {
+                            title: Some(i18n::tr_current("native.windowTitle.updater").into()),
+                            ..Default::default()
+                        }),
+                        ..Default::default()
+                    },
+                    cx,
+                    |window, cx| cx.new(|cx| UpdateView::new(daemon, window, cx)),
+                )
+                .map(|(h, _)| h)
+                .ok();
+                cx.activate(true);
+            }
+            Message::Event(event, payload) => {
+                if event == "velquo://state-updated" {
+                    self.bridge.pending.store(false, Ordering::Release);
+                }
+                let route = match event.as_str() {
+                    "velquo://open-runcommand-setup" => payload["deviceId"]
+                        .as_str()
+                        .map(|id| Route::Commands(id.into())),
+                    "velquo://focus-notification" => payload["deviceId"]
+                        .as_str()
+                        .map(|id| Route::Device(id.into(), false)),
+                    "velquo://tray-navigate" => match payload["view"].as_str() {
+                        Some("pair-device") => Some(Route::Pair),
+                        Some("about") => Some(Route::Settings),
+                        Some("device") => payload["deviceId"]
+                            .as_str()
+                            .map(|id| Route::Device(id.into(), false)),
+                        _ => None,
+                    },
+                    _ => None,
+                };
+                if route.is_some() {
+                    self.open_main(route, cx);
+                }
+                if let Some((_, view)) = &self.main {
+                    let _ = view.update(cx, |view, cx| view.refresh(cx));
+                }
+                cx.refresh_windows();
+            }
+        }
+    }
+}
+
+pub fn run() {
+    let log_path = AppLogger::init();
+    let config_dir = dirs::data_dir()
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join("dev.vsnth.velquo");
+    let downloads = dirs::download_dir().unwrap_or_else(|| config_dir.join("Downloads"));
+    let daemon =
+        KdeConnectDaemon::new(config_dir, downloads, log_path).expect("Initialize KDE Connect");
+    i18n::set_current(daemon.resolved_locale());
+    let (sender, receiver) = async_channel::unbounded();
+    let bridge = Bridge {
+        sender,
+        pending: Arc::new(AtomicBool::new(false)),
+        focused: Arc::new(AtomicBool::new(false)),
+    };
+    let app_handle = runtime::AppHandle::new(bridge.clone());
+    daemon.set_app_handle(app_handle.clone());
+    let menu_bridge = bridge.clone();
+    MenuEvent::set_event_handler(Some(move |event: MenuEvent| {
+        let id = event.id.as_ref();
+        menu_bridge.send(match id {
+            "open" => Message::Open(None),
+            "pair" => Message::Open(Some(Route::Pair)),
+            "quit" => Message::Quit,
+            _ => {
+                if let Some(id) = id.strip_prefix("device:") {
+                    Message::Open(Some(Route::Device(id.into(), false)))
+                } else {
+                    return;
+                }
+            }
+        });
+    }));
+    let reopen_bridge = bridge.clone();
+    let app = gpui_kit::application()
+        .with_assets(crate::ui::assets::source())
+        .with_quit_mode(QuitMode::Explicit);
+    app.on_reopen(move |_| reopen_bridge.send(Message::Open(None)));
+    app.run(move |cx| {
+        gpui_kit::init(cx);
+        crate::appearance::initialize(&daemon.config_dir, cx);
+        activation_policy(false);
+        menus(cx);
+        cx.bind_keys([
+            KeyBinding::new("cmd-q", Quit, None),
+            KeyBinding::new("cmd-w", CloseWindow, None),
+        ]);
+        cx.on_action(|_: &Quit, cx| cx.quit());
+        cx.on_action(|_: &CloseWindow, cx| {
+            if let Some(handle) = cx.active_window() {
+                let _ = handle.update(cx, |_, window, _| window.remove_window());
+            }
+        });
+        let about = bridge.clone();
+        cx.on_action(move |_: &About, _| about.send(Message::Open(Some(Route::Settings))));
+        let updates = bridge.clone();
+        cx.on_action(move |_: &CheckUpdates, _| updates.send(Message::Update));
+        let closed = bridge.clone();
+        cx.on_window_closed(move |_, id| closed.send(Message::Closed(id)))
+            .detach();
+        crate::macos_notify::init_macos_notifications(app_handle, daemon.clone());
+        daemon.start();
+        let desktop = cx.new(|_| Desktop {
+            daemon: daemon.clone(),
+            bridge: bridge.clone(),
+            tray: None,
+            main: None,
+            files: HashMap::new(),
+            updater: None,
+        });
+        desktop.update(cx, |desktop, _| {
+            desktop.rebuild_tray(daemon.get_trusted_devices_menu_list())
+        });
+        // Development convenience; normal bundled launches remain tray-only.
+        if std::env::args().any(|arg| arg == "--show") {
+            desktop.update(cx, |desktop, cx| desktop.open_main(None, cx));
+        }
+        cx.spawn(async move |cx| {
+            while let Ok(message) = receiver.recv().await {
+                cx.update(|cx| desktop.update(cx, |desktop, cx| desktop.message(message, cx)));
+            }
+        })
+        .detach();
+        runtime::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_secs(10)).await;
+            loop {
+                if let Ok(Some(update)) = crate::services::check_update().await {
+                    if !crate::services::is_update_skipped(&daemon.config_dir, &update.version) {
+                        bridge.send(Message::Update);
+                    }
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(8 * 60 * 60)).await;
+            }
+        });
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Arc, AtomicBool, Bridge, Message, Ordering};
+    use crate::runtime::DesktopHost;
+
+    #[test]
+    fn state_events_coalesce_but_navigation_remains_ordered() {
+        let (sender, receiver) = async_channel::unbounded();
+        let bridge = Bridge {
+            sender,
+            pending: Arc::new(AtomicBool::new(false)),
+            focused: Arc::new(AtomicBool::new(false)),
+        };
+        for _ in 0..1000 {
+            bridge.emit("velquo://state-updated", serde_json::Value::Null);
+        }
+        bridge.open_main();
+        bridge.emit(
+            "velquo://tray-navigate",
+            serde_json::json!({"view": "pair-device"}),
+        );
+        assert_eq!(receiver.len(), 3);
+        assert!(
+            matches!(receiver.try_recv(), Ok(Message::Event(event, _)) if event == "velquo://state-updated")
+        );
+        assert!(matches!(receiver.try_recv(), Ok(Message::Open(None))));
+        assert!(
+            matches!(receiver.try_recv(), Ok(Message::Event(event, _)) if event == "velquo://tray-navigate")
+        );
+        bridge.pending.store(false, Ordering::Release);
+        bridge.emit("velquo://state-updated", serde_json::Value::Null);
+        assert_eq!(receiver.len(), 1);
+    }
+}

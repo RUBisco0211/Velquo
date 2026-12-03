@@ -1,0 +1,60 @@
+[package]
+name = "velquo"
+version = "1.4.1"
+edition = "2021"
+rust-version = "1.100"
+license = "Zlib"
+description = "Native macOS GPUI client for KDE Connect"
+repository = "https://github.com/RUBisco0211/Velquo"
+default-run = "Velquo"
+
+[[bin]]
+name = "Velquo"
+path = "src/main.rs"
+
+[dependencies]
+gpui-kit = "=0.12.0"
+raw-window-handle = { version = "0.6", features = ["std"] }
+anyhow = "1"
+async-channel = "2"
+tray-icon = "0.21"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+semver = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "logging", "tls12"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "logging", "std", "tls12"] }
+rustls-pki-types = "1"
+rcgen = "0.13"
+x509-parser = "0.16"
+sha2 = "0.10"
+uuid = { version = "1", features = ["v4"] }
+socket2 = { version = "0.5", features = ["all"] }
+if-addrs = "0.13"
+mdns-sd = "0.13"
+chrono = "0.4"
+dirs = "6"
+log = "0.4"
+hostname = "0.4"
+open = "5"
+base64 = "0.22"
+libc = "0.2"
+russh = "0.50"
+russh-sftp = "2.1"
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", features = ["NSAppearance", "NSApplication", "NSImage", "NSMenu", "NSMenuItem", "NSStatusBarButton", "NSStatusItem", "NSView", "NSVisualEffectView", "NSGraphics", "NSWindow"] }
+objc2-foundation = { version = "0.3", features = ["NSArray", "NSData", "NSDictionary", "NSLocale", "NSObject", "NSSet", "NSString"] }
+objc2-user-notifications = "0.3.2"
+block2 = "0.6"
+
+[lints.clippy]
+too_many_arguments = "allow"
+
+[profile.dev]
+debug = 1
+
+[profile.release]
+strip = "symbols"
+lto = "thin"
