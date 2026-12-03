@@ -414,6 +414,21 @@ mod tests {
             .unwrap_or(key)
     }
 
+    fn plural_suffix(key: &str) -> Option<&str> {
+        PLURAL_SUFFIXES
+            .iter()
+            .copied()
+            .find(|suffix| key.ends_with(suffix))
+    }
+
+    fn required_plural_suffixes(locale: Locale) -> &'static [&'static str] {
+        match locale {
+            Locale::En => &["_one", "_other"],
+            Locale::Ru => &["_one", "_few", "_many", "_other"],
+            Locale::Ja | Locale::Ko | Locale::ZhHans | Locale::ZhHant => &["_other"],
+        }
+    }
+
     fn flatten_catalog(
         value: &serde_json::Value,
         prefix: &str,
@@ -478,6 +493,16 @@ mod tests {
     fn catalogs_have_matching_keys_and_placeholders() {
         let source = group_plural_forms(&catalog_flat(Locale::En));
         let mut problems = Vec::new();
+        for (base, forms) in &source {
+            if forms.keys().any(|key| plural_suffix(key).is_some()) {
+                for suffix in required_plural_suffixes(Locale::En) {
+                    let key = format!("{base}{suffix}");
+                    if !forms.contains_key(&key) {
+                        problems.push(format!("en is missing plural form {key}"));
+                    }
+                }
+            }
+        }
         for locale in [
             Locale::Ja,
             Locale::Ko,
@@ -491,6 +516,19 @@ mod tests {
                     problems.push(format!("{} is missing {base}", locale.tag()));
                     continue;
                 };
+                let source_has_plural = source_forms.keys().any(|key| plural_suffix(key).is_some());
+                let target_has_plural = forms.keys().any(|key| plural_suffix(key).is_some());
+                if source_has_plural || target_has_plural {
+                    for suffix in required_plural_suffixes(locale) {
+                        let key = format!("{base}{suffix}");
+                        if !forms.contains_key(&key) {
+                            problems.push(format!(
+                                "{} is missing required plural form {key}",
+                                locale.tag()
+                            ));
+                        }
+                    }
+                }
                 let expected = placeholders(
                     source_forms
                         .values()

@@ -37,7 +37,8 @@
         "tagline": "KDE Connect, нативно переосмысленный для Mac с Apple Silicon.",
         "version": "Версия {{version}}",
         "managedByHomebrew": "Управляется через Homebrew",
-        "homebrewUpdateAvailable": "Доступна версия Velquo v{{version}}"
+        "homebrewUpdateAvailable": "Доступна версия Velquo v{{version}}",
+        "openLogs": "Открыть журналы"
     },
     "device": {
         "settings": "Настройки устройства",
@@ -79,7 +80,9 @@
     "transfer": {
         "sent": "Отправлено",
         "sending": "Отправка",
-        "receiving": "Получение"
+        "receiving": "Получение",
+        "failed": "Ошибка",
+        "received": "Получено"
     },
     "quickActions": {
         "title": "Быстрые действия",
@@ -185,7 +188,8 @@
         "restart": "Перезапустить",
         "installFailed": "Не удалось загрузить и установить обновление.",
         "serviceUnreachable": "Не удалось подключиться к серверу обновлений. Проверьте подключение к сети и попробуйте снова.",
-        "readyToInstallHomebrew": "Установлено через Homebrew (текущая: <mono>v{{version}}</mono>)"
+        "readyToInstallHomebrew": "Установлено через Homebrew (текущая: <mono>v{{version}}</mono>)",
+        "viewReleaseDownloads": "Открыть страницу загрузки"
     },
     "native": {
         "tray": {
@@ -200,7 +204,14 @@
             "edit": "Правка",
             "view": "Вид",
             "window": "Окно",
-            "help": "Справка"
+            "help": "Справка",
+            "closeWindow": "Закрыть окно",
+            "undo": "Отменить",
+            "redo": "Повторить",
+            "cut": "Вырезать",
+            "copy": "Копировать",
+            "paste": "Вставить",
+            "selectAll": "Выбрать все"
         },
         "windowTitle": {
             "updater": "Velquo — Обновление ПО",

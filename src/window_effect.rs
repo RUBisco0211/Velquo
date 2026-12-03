@@ -88,6 +88,22 @@ pub fn validate_sidebar_vibrancy(window: &Window) -> Result<()> {
     Ok(())
 }
 
+/// Restore a window that was minimized before bringing it to the front.
+pub fn restore_window(window: &Window) -> Result<()> {
+    let handle = HasWindowHandle::window_handle(window)?;
+    let RawWindowHandle::AppKit(handle) = handle.as_raw() else {
+        return Err(anyhow!("Expected an AppKit window"));
+    };
+    let view = unsafe { handle.ns_view.cast::<NSView>().as_ref() };
+    let native = view
+        .window()
+        .ok_or_else(|| anyhow!("Missing native window"))?;
+    if native.isMiniaturized() {
+        native.deminiaturize(None);
+    }
+    Ok(())
+}
+
 pub fn native_window_number(window: &Window) -> Result<isize> {
     let handle = HasWindowHandle::window_handle(window)?;
     let RawWindowHandle::AppKit(handle) = handle.as_raw() else {

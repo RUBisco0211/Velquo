@@ -37,7 +37,8 @@
         "tagline": "KDE Connect，为 Apple Silicon Mac 原生重生。",
         "version": "版本 {{version}}",
         "managedByHomebrew": "由 Homebrew 管理",
-        "homebrewUpdateAvailable": "Velquo v{{version}} 可更新"
+        "homebrewUpdateAvailable": "Velquo v{{version}} 可更新",
+        "openLogs": "打开日志"
     },
     "device": {
         "settings": "设备设置",
@@ -76,7 +77,9 @@
     "transfer": {
         "sent": "已发送",
         "sending": "发送中",
-        "receiving": "接收中"
+        "receiving": "接收中",
+        "failed": "失败",
+        "received": "已接收"
     },
     "quickActions": {
         "title": "快捷操作",
@@ -179,7 +182,8 @@
         "restart": "重启",
         "installFailed": "下载或安装更新失败。",
         "serviceUnreachable": "无法连接更新服务，请检查网络后重试。",
-        "readyToInstallHomebrew": "通过 Homebrew 安装（当前版本：<mono>v{{version}}</mono>）"
+        "readyToInstallHomebrew": "通过 Homebrew 安装（当前版本：<mono>v{{version}}</mono>）",
+        "viewReleaseDownloads": "查看发行版下载"
     },
     "native": {
         "tray": {
@@ -194,7 +198,14 @@
             "edit": "编辑",
             "view": "显示",
             "window": "窗口",
-            "help": "帮助"
+            "help": "帮助",
+            "closeWindow": "关闭窗口",
+            "undo": "撤销",
+            "redo": "重做",
+            "cut": "剪切",
+            "copy": "拷贝",
+            "paste": "粘贴",
+            "selectAll": "全选"
         },
         "windowTitle": {
             "updater": "Velquo — 软件更新",

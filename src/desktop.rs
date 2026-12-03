@@ -1,5 +1,5 @@
 use crate::ui::{FileBrowser, MainView, Route, UpdateView};
-use crate::{i18n, kdeconnect::daemon::KdeConnectDaemon, logger::AppLogger, runtime};
+use crate::{i18n, kdeconnect::daemon::KdeConnectDaemon, logger::AppLogger, runtime, services};
 use gpui_kit::*;
 use std::{
     collections::HashMap,
@@ -21,7 +21,7 @@ pub enum Message {
     Close(String),
     Tray(Vec<(String, String, String)>),
     Browse(String, String),
-    Update,
+    Update(Option<services::UpdateInfo>),
     Closed(WindowId),
     Quit,
 }
@@ -76,6 +76,7 @@ struct Desktop {
     main: Option<(AnyWindowHandle, WeakEntity<MainView>)>,
     files: HashMap<String, AnyWindowHandle>,
     updater: Option<AnyWindowHandle>,
+    remote_interceptor: Option<Subscription>,
 }
 
 fn activation_policy(visible: bool) {
@@ -108,20 +109,43 @@ fn menus(cx: &mut App) {
         Menu {
             name: i18n::tr_current("native.menu.file").into(),
             disabled: false,
-            items: vec![MenuItem::action("Close Window", CloseWindow)],
+            items: vec![MenuItem::action(
+                i18n::tr_current("native.menu.closeWindow"),
+                CloseWindow,
+            )],
         },
         Menu {
             name: i18n::tr_current("native.menu.edit").into(),
             disabled: false,
             items: vec![
-                MenuItem::os_action("Undo", gpui_kit::base::input::Undo, OsAction::Undo),
-                MenuItem::os_action("Redo", gpui_kit::base::input::Redo, OsAction::Redo),
-                MenuItem::separator(),
-                MenuItem::os_action("Cut", gpui_kit::base::input::Cut, OsAction::Cut),
-                MenuItem::os_action("Copy", gpui_kit::base::input::Copy, OsAction::Copy),
-                MenuItem::os_action("Paste", gpui_kit::base::input::Paste, OsAction::Paste),
                 MenuItem::os_action(
-                    "Select All",
+                    i18n::tr_current("native.menu.undo"),
+                    gpui_kit::base::input::Undo,
+                    OsAction::Undo,
+                ),
+                MenuItem::os_action(
+                    i18n::tr_current("native.menu.redo"),
+                    gpui_kit::base::input::Redo,
+                    OsAction::Redo,
+                ),
+                MenuItem::separator(),
+                MenuItem::os_action(
+                    i18n::tr_current("native.menu.cut"),
+                    gpui_kit::base::input::Cut,
+                    OsAction::Cut,
+                ),
+                MenuItem::os_action(
+                    i18n::tr_current("native.menu.copy"),
+                    gpui_kit::base::input::Copy,
+                    OsAction::Copy,
+                ),
+                MenuItem::os_action(
+                    i18n::tr_current("native.menu.paste"),
+                    gpui_kit::base::input::Paste,
+                    OsAction::Paste,
+                ),
+                MenuItem::os_action(
+                    i18n::tr_current("native.menu.selectAll"),
                     gpui_kit::base::input::SelectAll,
                     OsAction::SelectAll,
                 ),
@@ -130,14 +154,22 @@ fn menus(cx: &mut App) {
     ]);
 }
 
+fn activate_existing_window(handle: &AnyWindowHandle, cx: &mut App) -> bool {
+    handle
+        .update(cx, |_, window, _| {
+            if let Err(error) = crate::window_effect::restore_window(window) {
+                log::warn!("[gpui] Could not restore window: {error:#}");
+            }
+            window.activate_window();
+        })
+        .is_ok()
+}
+
 impl Desktop {
     fn open_main(&mut self, route: Option<Route>, cx: &mut App) {
         activation_policy(true);
         if let Some((handle, view)) = &self.main {
-            if handle
-                .update(cx, |_, window, _| window.activate_window())
-                .is_ok()
-            {
+            if activate_existing_window(handle, cx) {
                 if let Some(route) = route {
                     let _ = view.update(cx, |v, cx| v.navigate(route, cx));
                 }
@@ -171,7 +203,24 @@ impl Desktop {
                         Err(error) => log::warn!("[gpui] Sidebar vibrancy unavailable: {error}"),
                     }
                 });
-                self.main = Some((handle, view.downgrade()));
+                let weak = view.downgrade();
+                let interceptor_weak = weak.clone();
+                let main_handle = handle;
+                self.remote_interceptor =
+                    Some(cx.intercept_keystrokes(move |event, window, cx| {
+                        if window.window_handle() != main_handle {
+                            return;
+                        }
+                        let handled = interceptor_weak
+                            .update(cx, |view, cx| {
+                                view.intercept_remote_keystroke(&event.keystroke, cx)
+                            })
+                            .unwrap_or(false);
+                        if handled {
+                            cx.stop_propagation();
+                        }
+                    }));
+                self.main = Some((handle, weak));
             }
             Err(error) => log::error!("[gpui] Could not open main window: {error:#}"),
         }
@@ -247,6 +296,7 @@ impl Desktop {
             Message::Closed(id) => {
                 if self.main.as_ref().is_some_and(|(h, _)| h.window_id() == id) {
                     self.main = None;
+                    self.remote_interceptor = None;
                     self.bridge.focused.store(false, Ordering::Release);
                     crate::macos_notify::set_active_notification_device(None);
                 }
@@ -269,7 +319,7 @@ impl Desktop {
                 }
                 let label = crate::kdeconnect::sftp::sftp_window_label(&id);
                 if let Some(handle) = self.files.get(&label) {
-                    if handle.update(cx, |_, w, _| w.activate_window()).is_ok() {
+                    if activate_existing_window(handle, cx) {
                         return;
                     }
                 }
@@ -297,9 +347,9 @@ impl Desktop {
                 }
                 cx.activate(true);
             }
-            Message::Update => {
-                if let Some(handle) = self.updater {
-                    if handle.update(cx, |_, w, _| w.activate_window()).is_ok() {
+            Message::Update(update) => {
+                if let Some(handle) = &self.updater {
+                    if activate_existing_window(handle, cx) {
                         return;
                     }
                 }
@@ -319,7 +369,7 @@ impl Desktop {
                         ..Default::default()
                     },
                     cx,
-                    |window, cx| cx.new(|cx| UpdateView::new(daemon, window, cx)),
+                    |window, cx| cx.new(|cx| UpdateView::new(daemon, update, window, cx)),
                 )
                 .map(|(h, _)| h)
                 .ok();
@@ -414,7 +464,7 @@ pub fn run() {
         let about = bridge.clone();
         cx.on_action(move |_: &About, _| about.send(Message::Open(Some(Route::Settings))));
         let updates = bridge.clone();
-        cx.on_action(move |_: &CheckUpdates, _| updates.send(Message::Update));
+        cx.on_action(move |_: &CheckUpdates, _| updates.send(Message::Update(None)));
         let closed = bridge.clone();
         cx.on_window_closed(move |_, id| closed.send(Message::Closed(id)))
             .detach();
@@ -427,6 +477,7 @@ pub fn run() {
             main: None,
             files: HashMap::new(),
             updater: None,
+            remote_interceptor: None,
         });
         desktop.update(cx, |desktop, _| {
             desktop.rebuild_tray(daemon.get_trusted_devices_menu_list())
@@ -446,7 +497,7 @@ pub fn run() {
             loop {
                 if let Ok(Some(update)) = crate::services::check_update().await {
                     if !crate::services::is_update_skipped(&daemon.config_dir, &update.version) {
-                        bridge.send(Message::Update);
+                        bridge.send(Message::Update(Some(update)));
                     }
                 }
                 tokio::time::sleep(std::time::Duration::from_secs(8 * 60 * 60)).await;

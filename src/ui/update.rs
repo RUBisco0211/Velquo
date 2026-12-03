@@ -19,16 +19,25 @@ pub struct UpdateView {
 }
 
 impl UpdateView {
-    pub fn new(daemon: Arc<KdeConnectDaemon>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        daemon: Arc<KdeConnectDaemon>,
+        update: Option<UpdateInfo>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         design::sync_window(window, cx);
         let mut this = Self {
             window: window.window_handle(),
             daemon,
             loading: false,
-            update: None,
+            update,
             error: None,
         };
-        this.check(cx);
+        if this.update.is_none() {
+            this.check(cx);
+        } else {
+            cx.notify();
+        }
         this
     }
 
@@ -160,7 +169,7 @@ impl Render for UpdateView {
                     .child(
                         design::button(
                             "release-page",
-                            "View release downloads",
+                            tr("update.viewReleaseDownloads"),
                             AppIcon::ExternalLink,
                         )
                         .on_click(|_, _, cx| cx.open_url(services::RELEASES_URL)),

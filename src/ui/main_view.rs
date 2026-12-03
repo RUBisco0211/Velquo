@@ -518,7 +518,7 @@ impl MainView {
             Action::Reject(id) => daemon.unpair_or_reject(&id),
             Action::Copy(value) => daemon.copy_text_to_clipboard(&value),
             Action::Update => {
-                self.bridge.send(Message::Update);
+                self.bridge.send(Message::Update(None));
                 return;
             }
             Action::Language(preference) => {
@@ -730,15 +730,28 @@ impl MainView {
         );
     }
 
+    pub(crate) fn intercept_remote_keystroke(
+        &mut self,
+        stroke: &Keystroke,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        self.send_remote_stroke(stroke, cx)
+    }
+
     fn remote_key(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+        if self.send_remote_stroke(&event.keystroke, cx) {
+            cx.stop_propagation();
+        }
+    }
+
+    fn send_remote_stroke(&mut self, stroke: &Keystroke, cx: &mut Context<Self>) -> bool {
         if !self.remote_open {
-            return;
+            return false;
         }
         let Some(device) = self.selected().filter(|d| d.reachable) else {
-            return;
+            return false;
         };
         let id = device.device_id.clone();
-        let stroke = &event.keystroke;
         let modifiers = stroke.modifiers;
         let (key, special) = if (modifiers.platform || modifiers.control) && stroke.key == "v" {
             (
@@ -781,7 +794,7 @@ impl MainView {
                 design::report_error(error.to_string(), self.window, cx);
             }
         }
-        cx.stop_propagation();
+        true
     }
 
     fn sidebar(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -1269,7 +1282,7 @@ impl MainView {
                     .child(format!(
                         "{} · {} · {} / {} · {}%",
                         transfer.filename,
-                        transfer.status,
+                        transfer_status_label(&transfer.status, &transfer.direction),
                         bytes(transfer.transferred_bytes),
                         bytes(transfer.total_bytes),
                         percent
@@ -1857,10 +1870,11 @@ impl MainView {
                                     .on_click(|_, _, cx| cx.open_url(env!("CARGO_PKG_REPOSITORY"))),
                             )
                             .child(
-                                design::button("logs", "Open logs", AppIcon::FileText).on_click({
-                                    let path = PathBuf::from(&self.host.log_file_path);
-                                    move |_, _, cx| cx.reveal_path(&path)
-                                }),
+                                design::button("logs", tr("settings.openLogs"), AppIcon::FileText)
+                                    .on_click({
+                                        let path = PathBuf::from(&self.host.log_file_path);
+                                        move |_, _, cx| cx.reveal_path(&path)
+                                    }),
                             ),
                     ),
                 cx,
@@ -1983,6 +1997,17 @@ fn media_subtitle(artist: &str, album: &str, player: &str) -> String {
         .join(" · ")
 }
 
+fn transfer_status_label(status: &str, direction: &str) -> String {
+    match status {
+        "Failed" => tr("transfer.failed"),
+        "Completed" if direction == "Incoming" => tr("transfer.received"),
+        "Completed" => tr("transfer.sent"),
+        "InProgress" if direction == "Incoming" => tr("transfer.receiving"),
+        "InProgress" => tr("transfer.sending"),
+        _ => status.to_string(),
+    }
+}
+
 fn device_status(reachable: bool, last_seen_secs: i64, now_secs: i64) -> String {
     if reachable {
         return tr("device.connected");
@@ -2049,6 +2074,31 @@ mod tests {
         );
         assert_eq!(super::media_subtitle("  ", " Album ", ""), "Album");
         assert_eq!(super::media_subtitle("", "", ""), "");
+    }
+
+    #[test]
+    fn transfer_statuses_are_localized() {
+        use super::{tr, transfer_status_label};
+        assert_eq!(
+            transfer_status_label("InProgress", "Outgoing"),
+            tr("transfer.sending")
+        );
+        assert_eq!(
+            transfer_status_label("InProgress", "Incoming"),
+            tr("transfer.receiving")
+        );
+        assert_eq!(
+            transfer_status_label("Completed", "Outgoing"),
+            tr("transfer.sent")
+        );
+        assert_eq!(
+            transfer_status_label("Completed", "Incoming"),
+            tr("transfer.received")
+        );
+        assert_eq!(
+            transfer_status_label("Failed", "Outgoing"),
+            tr("transfer.failed")
+        );
     }
 
     #[test]

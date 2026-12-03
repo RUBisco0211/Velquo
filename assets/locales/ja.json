@@ -37,7 +37,8 @@
         "tagline": "KDE Connect、Apple Silicon Mac向けにネイティブに再構築。",
         "version": "バージョン {{version}}",
         "managedByHomebrew": "Homebrewで管理されています",
-        "homebrewUpdateAvailable": "Velquo v{{version}} が利用可能です"
+        "homebrewUpdateAvailable": "Velquo v{{version}} が利用可能です",
+        "openLogs": "ログを開く"
     },
     "device": {
         "settings": "デバイス設定",
@@ -76,7 +77,9 @@
     "transfer": {
         "sent": "送信済み",
         "sending": "送信中",
-        "receiving": "受信中"
+        "receiving": "受信中",
+        "failed": "失敗",
+        "received": "受信済み"
     },
     "quickActions": {
         "title": "クイックアクション",
@@ -179,7 +182,8 @@
         "restart": "再起動",
         "installFailed": "アップデートのダウンロードとインストールに失敗しました。",
         "serviceUnreachable": "アップデートサービスに接続できませんでした。接続を確認してもう一度お試しください。",
-        "readyToInstallHomebrew": "Homebrew経由でインストール済み (現在: <mono>v{{version}}</mono>)"
+        "readyToInstallHomebrew": "Homebrew経由でインストール済み (現在: <mono>v{{version}}</mono>)",
+        "viewReleaseDownloads": "リリースのダウンロードを表示"
     },
     "native": {
         "tray": {
@@ -194,7 +198,14 @@
             "edit": "編集",
             "view": "表示",
             "window": "ウィンドウ",
-            "help": "ヘルプ"
+            "help": "ヘルプ",
+            "closeWindow": "ウィンドウを閉じる",
+            "undo": "取り消す",
+            "redo": "やり直す",
+            "cut": "カット",
+            "copy": "コピー",
+            "paste": "ペースト",
+            "selectAll": "すべてを選択"
         },
         "windowTitle": {
             "updater": "Velquo — ソフトウェアアップデート",

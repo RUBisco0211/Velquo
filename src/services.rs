@@ -5,14 +5,22 @@ use std::path::PathBuf;
 
 pub const RELEASES_URL: &str = concat!(env!("CARGO_PKG_REPOSITORY"), "/releases");
 
-fn launch_agent_path() -> Result<PathBuf> {
-    Ok(dirs::home_dir()
+const LAUNCH_AGENT_LABEL: &str = "Velquo";
+const LAUNCH_AGENT_FILE: &str = "Velquo.plist";
+const PREVIOUS_LAUNCH_AGENT_FILE: &str = "dev.vsnth.velquo.gpui.plist";
+
+fn launch_agent_paths() -> Result<[PathBuf; 2]> {
+    let directory = dirs::home_dir()
         .context("Home directory is unavailable")?
-        .join("Library/LaunchAgents/dev.vsnth.velquo.gpui.plist"))
+        .join("Library/LaunchAgents");
+    Ok([
+        directory.join(LAUNCH_AGENT_FILE),
+        directory.join(PREVIOUS_LAUNCH_AGENT_FILE),
+    ])
 }
 
 pub fn autostart_enabled() -> bool {
-    launch_agent_path().is_ok_and(|path| path.is_file())
+    launch_agent_paths().is_ok_and(|paths| paths.iter().any(|path| path.is_file()))
 }
 
 fn xml_escape(value: &str) -> String {
@@ -25,7 +33,7 @@ fn xml_escape(value: &str) -> String {
 }
 
 pub fn set_autostart(enabled: bool) -> Result<()> {
-    let path = launch_agent_path()?;
+    let paths = launch_agent_paths()?;
     if enabled {
         let executable = std::env::current_exe()?.canonicalize()?;
         if !executable
@@ -34,20 +42,32 @@ pub fn set_autostart(enabled: bool) -> Result<()> {
         {
             bail!("Launch on startup requires the bundled Velquo.app. Build and move it to Applications first.");
         }
+        let path = &paths[0];
         std::fs::create_dir_all(path.parent().unwrap())?;
         let executable = xml_escape(&executable.to_string_lossy());
         let plist = format!(
             r#"<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-<key>Label</key><string>dev.vsnth.velquo.gpui</string>
+<key>Label</key><string>{LAUNCH_AGENT_LABEL}</string>
 <key>ProgramArguments</key><array><string>{executable}</string></array>
 <key>RunAtLoad</key><true/>
 </dict></plist>"#
         );
         std::fs::write(path, plist)?;
-    } else if path.exists() {
-        std::fs::remove_file(path)?;
+        // Older native builds used a separate label; remove it so login cannot
+        // launch two processes with the same KDE Connect identity.
+        for previous in &paths[1..] {
+            if previous.exists() {
+                std::fs::remove_file(previous)?;
+            }
+        }
+    } else {
+        for path in paths {
+            if path.exists() {
+                std::fs::remove_file(path)?;
+            }
+        }
     }
     Ok(())
 }
@@ -152,5 +172,12 @@ mod tests {
             super::xml_escape("/Applications/A&B<\"x\">"),
             "/Applications/A&amp;B&lt;&quot;x&quot;&gt;"
         );
+    }
+
+    #[test]
+    fn launch_agent_uses_the_existing_velquo_path() {
+        let paths = super::launch_agent_paths().unwrap();
+        assert_eq!(paths[0].file_name().unwrap(), "Velquo.plist");
+        assert_eq!(paths[1].file_name().unwrap(), "dev.vsnth.velquo.gpui.plist");
     }
 }

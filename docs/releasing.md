@@ -42,10 +42,12 @@ tag matches `Cargo.toml`, and produces:
 - `Velquo_<VERSION>_aarch64.dmg`
 - The adjacent `.dmg.sha256` checksum file
 
-The workflow uploads these as build artifacts and, for a `v*` tag, publishes a
-GitHub release with generated notes. A manual `workflow_dispatch` run performs
-the same build and uploads artifacts without creating a release. Tags containing
-a hyphen, such as `v2.0.0-beta.1`, are marked as prereleases.
+The workflow uploads the ZIP, DMG, and checksum as build artifacts and, for a
+`v*` tag, publishes a GitHub release with generated notes. A manual
+`workflow_dispatch` run performs the same build and uploads artifacts without
+creating a release. Tags containing a hyphen, such as `v2.0.0-beta.1`, are marked
+as prereleases; their bundle metadata uses the numeric `2.0.0` version while the
+release tag retains the prerelease suffix.
 
 The app's update check reads this fork's latest stable GitHub release. Keep tags
 aligned with the package version, for example `v2.0.0` for version `2.0.0`.

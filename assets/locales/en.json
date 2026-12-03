@@ -37,7 +37,8 @@
         "tagline": "KDE Connect, reborn natively for Apple Silicon Macs.",
         "version": "Version {{version}}",
         "managedByHomebrew": "Managed by Homebrew",
-        "homebrewUpdateAvailable": "Velquo v{{version}} is available"
+        "homebrewUpdateAvailable": "Velquo v{{version}} is available",
+        "openLogs": "Open logs"
     },
     "device": {
         "settings": "Device Settings",
@@ -77,7 +78,9 @@
     "transfer": {
         "sent": "Sent",
         "sending": "Sending",
-        "receiving": "Receiving"
+        "receiving": "Receiving",
+        "failed": "Failed",
+        "received": "Received"
     },
     "quickActions": {
         "title": "Quick actions",
@@ -181,7 +184,8 @@
         "restart": "Restart",
         "installFailed": "Failed to download and install the update.",
         "serviceUnreachable": "The update service could not be reached. Check your connection and try again.",
-        "readyToInstallHomebrew": "Installed via Homebrew (current: <mono>v{{version}}</mono>)"
+        "readyToInstallHomebrew": "Installed via Homebrew (current: <mono>v{{version}}</mono>)",
+        "viewReleaseDownloads": "View release downloads"
     },
     "native": {
         "tray": {
@@ -196,7 +200,14 @@
             "edit": "Edit",
             "view": "View",
             "window": "Window",
-            "help": "Help"
+            "help": "Help",
+            "closeWindow": "Close window",
+            "undo": "Undo",
+            "redo": "Redo",
+            "cut": "Cut",
+            "copy": "Copy",
+            "paste": "Paste",
+            "selectAll": "Select All"
         },
         "windowTitle": {
             "updater": "Velquo — Software Update",
