@@ -507,7 +507,7 @@ impl MainView {
                 }
                 let ip = self.ip.read(cx).value().trim().to_string();
                 if ip.parse::<std::net::Ipv4Addr>().is_err() {
-                    self.finish(Err(anyhow::anyhow!("Enter a valid IPv4 address")), cx);
+                    self.finish(Err(anyhow::anyhow!(tr("pair.invalidIp"))), cx);
                     return;
                 }
                 self.run(async move { daemon.probe_ip(&ip).await }, cx);
@@ -613,9 +613,7 @@ impl MainView {
                         let name = self.command_name.read(cx).value().trim().to_string();
                         let command = self.command.read(cx).value().trim().to_string();
                         if name.is_empty() || command.is_empty() {
-                            Err(anyhow::anyhow!(
-                                "Command name and shell command are required"
-                            ))
+                            Err(anyhow::anyhow!(tr("commands.required")))
                         } else {
                             let result = daemon.add_device_run_command(&id, &name, &command);
                             if result.is_ok() {
@@ -660,7 +658,7 @@ impl MainView {
                             Action::Share => {
                                 let url = self.url.read(cx).value().trim().to_string();
                                 if !valid_url(&url) {
-                                    Err(anyhow::anyhow!("Enter a valid HTTP or HTTPS link"))
+                                    Err(anyhow::anyhow!(tr("quickActions.invalidLink")))
                                 } else {
                                     let result = daemon.send_url_to_device(&id, &url).map(|_| ());
                                     if result.is_ok() {

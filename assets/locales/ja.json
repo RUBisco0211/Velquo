@@ -38,7 +38,8 @@
         "version": "バージョン {{version}}",
         "managedByHomebrew": "Homebrewで管理されています",
         "homebrewUpdateAvailable": "Velquo v{{version}} が利用可能です",
-        "openLogs": "ログを開く"
+        "openLogs": "ログを開く",
+        "autostartRequiresBundle": "起動時の自動起動には Velquo.app バンドルが必要です。先にビルドして Applications に移動してください。"
     },
     "device": {
         "settings": "デバイス設定",
@@ -59,7 +60,8 @@
         "searching": "Wi-Fi上のデバイスを検索中...",
         "searchingHint": "スマートフォンを同じWi-Fiに接続したままKDE Connectアプリを開いておいてください。",
         "connectByIp": "IPアドレスで接続",
-        "connect": "接続"
+        "connect": "接続",
+        "invalidIp": "有効な IPv4 アドレスを入力してください"
     },
     "media": {
         "previousTrack": "前のトラック",
@@ -92,7 +94,8 @@
         "browseFiles": "ファイルを参照",
         "capturingFor": "{{device}}のキーボード入力をキャプチャ中",
         "capturingKeystrokesFor": "{{device}}のキー入力をキャプチャ中",
-        "remoteKeyboardHint": "スマートフォンでKDE Connectリモートキーボードに切り替えて入力を開始してください"
+        "remoteKeyboardHint": "スマートフォンでKDE Connectリモートキーボードに切り替えて入力を開始してください",
+        "invalidLink": "有効な HTTP または HTTPS リンクを入力してください"
     },
     "notifications": {
         "today": "今日",
@@ -118,7 +121,8 @@
         "save": "コマンドを保存",
         "presetLockScreen": "ロック画面",
         "presetSleepMac": "Macをスリープ",
-        "presetMuteVolume": "音量をミュート"
+        "presetMuteVolume": "音量をミュート",
+        "required": "コマンド名とシェルコマンドは必須です"
     },
     "deviceSettings": {
         "openSaveLocation": "フォルダーを開く",

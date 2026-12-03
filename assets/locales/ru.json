@@ -38,7 +38,8 @@
         "version": "Версия {{version}}",
         "managedByHomebrew": "Управляется через Homebrew",
         "homebrewUpdateAvailable": "Доступна версия Velquo v{{version}}",
-        "openLogs": "Открыть журналы"
+        "openLogs": "Открыть журналы",
+        "autostartRequiresBundle": "Для запуска при входе требуется приложение Velquo.app. Сначала соберите его и переместите в Applications."
     },
     "device": {
         "settings": "Настройки устройства",
@@ -59,7 +60,8 @@
         "searching": "Поиск устройств в сети Wi-Fi...",
         "searchingHint": "Держите приложение KDE Connect открытым на телефоне и убедитесь, что он подключён к той же сети Wi-Fi.",
         "connectByIp": "Подключение по IP",
-        "connect": "Подключить"
+        "connect": "Подключить",
+        "invalidIp": "Введите корректный IPv4-адрес"
     },
     "media": {
         "previousTrack": "Предыдущий трек",
@@ -95,7 +97,8 @@
         "browseFiles": "Обзор файлов",
         "capturingFor": "Захват ввода с клавиатуры для {{device}}",
         "capturingKeystrokesFor": "Захват нажатий клавиш для {{device}}",
-        "remoteKeyboardHint": "Переключитесь на удалённую клавиатуру KDE Connect на телефоне и начните печатать"
+        "remoteKeyboardHint": "Переключитесь на удалённую клавиатуру KDE Connect на телефоне и начните печатать",
+        "invalidLink": "Введите корректную ссылку HTTP или HTTPS"
     },
     "notifications": {
         "today": "Сегодня",
@@ -121,7 +124,8 @@
         "save": "Сохранить команду",
         "presetLockScreen": "Заблокировать экран",
         "presetSleepMac": "Режим сна Mac",
-        "presetMuteVolume": "Выключить звук"
+        "presetMuteVolume": "Выключить звук",
+        "required": "Имя команды и команда оболочки обязательны"
     },
     "deviceSettings": {
         "openSaveLocation": "Открыть папку",

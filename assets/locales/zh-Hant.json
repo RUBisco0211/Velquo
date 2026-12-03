@@ -38,7 +38,8 @@
         "version": "版本 {{version}}",
         "managedByHomebrew": "由 Homebrew 管理",
         "homebrewUpdateAvailable": "Velquo v{{version}} 可更新",
-        "openLogs": "開啟日誌"
+        "openLogs": "開啟日誌",
+        "autostartRequiresBundle": "開機時啟動需要打包後的 Velquo.app。請先建置並移到「應用程式」資料夾。"
     },
     "device": {
         "settings": "裝置設定",
@@ -59,7 +60,8 @@
         "searching": "正在你的 Wi-Fi 網路中搜尋裝置…",
         "searchingHint": "請保持手機上的 KDE Connect 開啟，並連線到同一個 Wi-Fi 網路。",
         "connectByIp": "透過 IP 連線",
-        "connect": "連線"
+        "connect": "連線",
+        "invalidIp": "請輸入有效的 IPv4 位址"
     },
     "media": {
         "previousTrack": "上一首",
@@ -92,7 +94,8 @@
         "browseFiles": "瀏覽檔案",
         "capturingFor": "正在擷取 {{device}} 的鍵盤輸入",
         "capturingKeystrokesFor": "正在擷取 {{device}} 的按鍵",
-        "remoteKeyboardHint": "在手機上切換到 KDE Connect 遠端鍵盤，然後開始輸入"
+        "remoteKeyboardHint": "在手機上切換到 KDE Connect 遠端鍵盤，然後開始輸入",
+        "invalidLink": "請輸入有效的 HTTP 或 HTTPS 連結"
     },
     "notifications": {
         "today": "今天",
@@ -118,7 +121,8 @@
         "save": "儲存指令",
         "presetLockScreen": "鎖定螢幕",
         "presetSleepMac": "讓 Mac 睡眠",
-        "presetMuteVolume": "靜音"
+        "presetMuteVolume": "靜音",
+        "required": "指令名稱與 Shell 指令皆為必填"
     },
     "deviceSettings": {
         "openSaveLocation": "開啟資料夾",

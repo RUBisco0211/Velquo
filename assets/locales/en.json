@@ -38,7 +38,8 @@
         "version": "Version {{version}}",
         "managedByHomebrew": "Managed by Homebrew",
         "homebrewUpdateAvailable": "Velquo v{{version}} is available",
-        "openLogs": "Open logs"
+        "openLogs": "Open logs",
+        "autostartRequiresBundle": "Launch on startup requires the bundled Velquo.app. Build and move it to Applications first."
     },
     "device": {
         "settings": "Device Settings",
@@ -59,7 +60,8 @@
         "searching": "Searching for devices on your Wi-Fi...",
         "searchingHint": "Keep the KDE Connect app open on your phone and connected to the same Wi-Fi network.",
         "connectByIp": "Connect by IP",
-        "connect": "Connect"
+        "connect": "Connect",
+        "invalidIp": "Enter a valid IPv4 address"
     },
     "media": {
         "previousTrack": "Previous Track",
@@ -93,7 +95,8 @@
         "browseFiles": "Browse files",
         "capturingFor": "Capturing keyboard input for {{device}}",
         "capturingKeystrokesFor": "Capturing keystrokes for {{device}}",
-        "remoteKeyboardHint": "Switch to KDE Connect Remote Keyboard on your phone and start typing"
+        "remoteKeyboardHint": "Switch to KDE Connect Remote Keyboard on your phone and start typing",
+        "invalidLink": "Enter a valid HTTP or HTTPS link"
     },
     "notifications": {
         "today": "Today",
@@ -119,7 +122,8 @@
         "save": "Save command",
         "presetLockScreen": "Lock Screen",
         "presetSleepMac": "Sleep Mac",
-        "presetMuteVolume": "Mute Volume"
+        "presetMuteVolume": "Mute Volume",
+        "required": "Command name and shell command are required"
     },
     "deviceSettings": {
         "openSaveLocation": "Open folder",

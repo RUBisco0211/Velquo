@@ -19,8 +19,24 @@ fn launch_agent_paths() -> Result<[PathBuf; 2]> {
     ])
 }
 
+fn migrate_launch_agent(paths: &[PathBuf; 2]) {
+    if paths[0].is_file() && paths[1].exists() {
+        let _ = std::fs::remove_file(&paths[1]);
+    }
+}
+
+pub fn migrate_autostart() {
+    if let Ok(paths) = launch_agent_paths() {
+        migrate_launch_agent(&paths);
+    }
+}
+
 pub fn autostart_enabled() -> bool {
-    launch_agent_paths().is_ok_and(|paths| paths.iter().any(|path| path.is_file()))
+    let Ok(paths) = launch_agent_paths() else {
+        return false;
+    };
+    migrate_launch_agent(&paths);
+    paths.iter().any(|path| path.is_file())
 }
 
 fn xml_escape(value: &str) -> String {
@@ -32,6 +48,18 @@ fn xml_escape(value: &str) -> String {
         .replace('\'', "&apos;")
 }
 
+fn launch_agent_plist(executable: &str) -> String {
+    format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>Label</key><string>{LAUNCH_AGENT_LABEL}</string>
+<key>ProgramArguments</key><array><string>{executable}</string></array>
+<key>RunAtLoad</key><true/>
+</dict></plist>"#
+    )
+}
+
 pub fn set_autostart(enabled: bool) -> Result<()> {
     let paths = launch_agent_paths()?;
     if enabled {
@@ -40,21 +68,12 @@ pub fn set_autostart(enabled: bool) -> Result<()> {
             .to_string_lossy()
             .contains(".app/Contents/MacOS/")
         {
-            bail!("Launch on startup requires the bundled Velquo.app. Build and move it to Applications first.");
+            bail!(crate::i18n::tr_current("settings.autostartRequiresBundle"));
         }
         let path = &paths[0];
         std::fs::create_dir_all(path.parent().unwrap())?;
         let executable = xml_escape(&executable.to_string_lossy());
-        let plist = format!(
-            r#"<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict>
-<key>Label</key><string>{LAUNCH_AGENT_LABEL}</string>
-<key>ProgramArguments</key><array><string>{executable}</string></array>
-<key>RunAtLoad</key><true/>
-</dict></plist>"#
-        );
-        std::fs::write(path, plist)?;
+        std::fs::write(path, launch_agent_plist(&executable))?;
         // Older native builds used a separate label; remove it so login cannot
         // launch two processes with the same KDE Connect identity.
         for previous in &paths[1..] {
@@ -179,5 +198,35 @@ mod tests {
         let paths = super::launch_agent_paths().unwrap();
         assert_eq!(paths[0].file_name().unwrap(), "Velquo.plist");
         assert_eq!(paths[1].file_name().unwrap(), "dev.vsnth.velquo.gpui.plist");
+    }
+
+    #[test]
+    fn launch_agent_plist_keeps_the_legacy_label() {
+        let plist = super::launch_agent_plist("/Applications/Velquo.app/Contents/MacOS/Velquo");
+        assert!(plist.contains("<key>Label</key><string>Velquo</string>"));
+        assert!(plist.contains("<string>/Applications/Velquo.app/Contents/MacOS/Velquo</string>"));
+    }
+
+    #[test]
+    fn launch_agent_migration_removes_the_previous_file() {
+        let directory = std::env::temp_dir().join(format!(
+            "velquo-launch-agent-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&directory).unwrap();
+        let paths = [
+            directory.join("Velquo.plist"),
+            directory.join("dev.vsnth.velquo.gpui.plist"),
+        ];
+        std::fs::write(&paths[0], "legacy").unwrap();
+        std::fs::write(&paths[1], "previous").unwrap();
+        super::migrate_launch_agent(&paths);
+        assert!(paths[0].is_file());
+        assert!(!paths[1].exists());
+        std::fs::remove_dir_all(directory).unwrap();
     }
 }

@@ -75,7 +75,7 @@ struct Desktop {
     tray: Option<TrayIcon>,
     main: Option<(AnyWindowHandle, WeakEntity<MainView>)>,
     files: HashMap<String, AnyWindowHandle>,
-    updater: Option<AnyWindowHandle>,
+    updater: Option<(AnyWindowHandle, WeakEntity<UpdateView>)>,
     remote_interceptor: Option<Subscription>,
 }
 
@@ -301,7 +301,11 @@ impl Desktop {
                     crate::macos_notify::set_active_notification_device(None);
                 }
                 self.files.retain(|_, h| h.window_id() != id);
-                if self.updater.is_some_and(|h| h.window_id() == id) {
+                if self
+                    .updater
+                    .as_ref()
+                    .is_some_and(|(handle, _)| handle.window_id() == id)
+                {
                     self.updater = None;
                 }
                 if cx.windows().is_empty() {
@@ -348,8 +352,12 @@ impl Desktop {
                 cx.activate(true);
             }
             Message::Update(update) => {
-                if let Some(handle) = &self.updater {
+                if let Some((handle, view)) = &self.updater {
                     if activate_existing_window(handle, cx) {
+                        let _ = view.update(cx, |view, cx| match update {
+                            Some(update) => view.apply(update, cx),
+                            None => view.check(cx),
+                        });
                         return;
                     }
                 }
@@ -371,7 +379,7 @@ impl Desktop {
                     cx,
                     |window, cx| cx.new(|cx| UpdateView::new(daemon, update, window, cx)),
                 )
-                .map(|(h, _)| h)
+                .map(|(handle, view)| (handle, view.downgrade()))
                 .ok();
                 cx.activate(true);
             }
@@ -448,6 +456,7 @@ pub fn run() {
     app.on_reopen(move |_| reopen_bridge.send(Message::Open(None)));
     app.run(move |cx| {
         gpui_kit::init(cx);
+        services::migrate_autostart();
         crate::appearance::initialize(&daemon.config_dir, cx);
         activation_policy(false);
         menus(cx);

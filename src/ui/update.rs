@@ -41,7 +41,14 @@ impl UpdateView {
         this
     }
 
-    fn check(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn apply(&mut self, update: UpdateInfo, cx: &mut Context<Self>) {
+        self.loading = false;
+        self.error = None;
+        self.update = Some(update);
+        cx.notify();
+    }
+
+    pub(crate) fn check(&mut self, cx: &mut Context<Self>) {
         if self.loading {
             return;
         }

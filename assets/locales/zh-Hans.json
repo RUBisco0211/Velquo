@@ -38,7 +38,8 @@
         "version": "版本 {{version}}",
         "managedByHomebrew": "由 Homebrew 管理",
         "homebrewUpdateAvailable": "Velquo v{{version}} 可更新",
-        "openLogs": "打开日志"
+        "openLogs": "打开日志",
+        "autostartRequiresBundle": "开机启动需要打包后的 Velquo.app。请先构建并移动到“应用程序”文件夹。"
     },
     "device": {
         "settings": "设备设置",
@@ -59,7 +60,8 @@
         "searching": "正在你的 Wi-Fi 网络中搜索设备…",
         "searchingHint": "请保持手机上的 KDE Connect 处于打开状态，并连接到同一个 Wi-Fi 网络。",
         "connectByIp": "通过 IP 连接",
-        "connect": "连接"
+        "connect": "连接",
+        "invalidIp": "请输入有效的 IPv4 地址"
     },
     "media": {
         "previousTrack": "上一首",
@@ -92,7 +94,8 @@
         "browseFiles": "浏览文件",
         "capturingFor": "正在捕获 {{device}} 的键盘输入",
         "capturingKeystrokesFor": "正在捕获 {{device}} 的按键",
-        "remoteKeyboardHint": "在手机上切换到 KDE Connect 远程键盘，然后开始输入"
+        "remoteKeyboardHint": "在手机上切换到 KDE Connect 远程键盘，然后开始输入",
+        "invalidLink": "请输入有效的 HTTP 或 HTTPS 链接"
     },
     "notifications": {
         "today": "今天",
@@ -118,7 +121,8 @@
         "save": "保存命令",
         "presetLockScreen": "锁定屏幕",
         "presetSleepMac": "让 Mac 睡眠",
-        "presetMuteVolume": "静音"
+        "presetMuteVolume": "静音",
+        "required": "命令名称和 Shell 命令均为必填项"
     },
     "deviceSettings": {
         "openSaveLocation": "打开目录",

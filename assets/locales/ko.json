@@ -38,7 +38,8 @@
         "version": "버전 {{version}}",
         "managedByHomebrew": "Homebrew로 관리됨",
         "homebrewUpdateAvailable": "Velquo v{{version}} 사용 가능",
-        "openLogs": "로그 열기"
+        "openLogs": "로그 열기",
+        "autostartRequiresBundle": "시작 시 실행하려면 Velquo.app 번들이 필요합니다. 먼저 빌드한 뒤 Applications로 이동하세요."
     },
     "device": {
         "settings": "기기 설정",
@@ -59,7 +60,8 @@
         "searching": "Wi-Fi 네트워크에서 기기를 찾는 중...",
         "searchingHint": "휴대폰에서 KDE Connect 앱을 열어 같은 Wi-Fi에 연결된 상태를 유지하세요.",
         "connectByIp": "IP로 연결",
-        "connect": "연결"
+        "connect": "연결",
+        "invalidIp": "올바른 IPv4 주소를 입력하세요"
     },
     "media": {
         "previousTrack": "이전 트랙",
@@ -92,7 +94,8 @@
         "browseFiles": "파일 찾아보기",
         "capturingFor": "{{device}} 키보드 입력 캡처 중",
         "capturingKeystrokesFor": "{{device}} 키 입력 캡처 중",
-        "remoteKeyboardHint": "휴대폰에서 KDE Connect 원격 키보드로 전환하고 입력을 시작하세요"
+        "remoteKeyboardHint": "휴대폰에서 KDE Connect 원격 키보드로 전환하고 입력을 시작하세요",
+        "invalidLink": "올바른 HTTP 또는 HTTPS 링크를 입력하세요"
     },
     "notifications": {
         "today": "오늘",
@@ -118,7 +121,8 @@
         "save": "명령 저장",
         "presetLockScreen": "잠금 화면",
         "presetSleepMac": "Mac 절전",
-        "presetMuteVolume": "음량 음소거"
+        "presetMuteVolume": "음량 음소거",
+        "required": "명령 이름과 셸 명령은 필수입니다"
     },
     "deviceSettings": {
         "openSaveLocation": "폴더 열기",
