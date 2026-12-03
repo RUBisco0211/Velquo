@@ -43,7 +43,7 @@ point, not the version line to continue.
 - `assets/icons/`: embedded application and tray icons.
 - `build.rs`: compiles the MediaRemote bridge for the Rust target.
 - `packaging/macos/Info.plist`: application bundle metadata.
-- `.github/workflows/`: native checks and release packaging.
+- `.github/workflows/`: release packaging.
 
 ## Build and test
 
