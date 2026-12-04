@@ -104,7 +104,7 @@ impl SftpManager {
     }
 
     fn device_connect_lock(&self, device_id: &str) -> Arc<tokio::sync::Mutex<()>> {
-        let mut guard = self.connect_locks.lock().unwrap();
+        let mut guard = self.connect_locks.lock().unwrap_or_else(|e| e.into_inner());
         guard
             .entry(device_id.to_string())
             .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(())))
@@ -316,7 +316,10 @@ impl SftpManager {
 
         let (tx, rx) = oneshot::channel();
         {
-            let mut pending = self.pending_handshakes.lock().unwrap();
+            let mut pending = self
+                .pending_handshakes
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
             pending.entry(device_id.to_string()).or_default().push(tx);
         }
 
@@ -335,7 +338,7 @@ impl SftpManager {
                 let sftp_arc = Arc::new(sftp);
                 let handle_arc = Arc::new(ssh_handle);
                 {
-                    let mut active = self.active.lock().unwrap();
+                    let mut active = self.active.lock().unwrap_or_else(|e| e.into_inner());
                     active.insert(
                         device_id.to_string(),
                         ActiveSftpConnection {
@@ -956,7 +959,7 @@ mod tests {
         manager
             .pending_handshakes
             .lock()
-            .unwrap()
+            .unwrap_or_else(|e| e.into_inner())
             .entry("device".to_string())
             .or_default()
             .push(tx);

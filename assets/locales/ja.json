@@ -190,10 +190,16 @@
         "viewReleaseDownloads": "リリースのダウンロードを表示"
     },
     "native": {
+        "startup": {
+            "failedTitle": "Velquo を起動できませんでした",
+            "failedBody": "KDE Connect サービスを初期化できませんでした。\n\n{{error}}\n\nログファイル: {{path}}",
+            "quitButton": "終了"
+        },
         "tray": {
             "openWindow": "ウィンドウを開く",
             "pairNewDevice": "新しいデバイスをペアリング",
-            "quit": "Velquoを終了"
+            "quit": "Velquoを終了",
+            "stoppedTooltip": "Velquo — イベントチャネルが停止しました"
         },
         "menu": {
             "about": "Velquoについて",

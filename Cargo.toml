@@ -44,7 +44,7 @@ libc = "0.2"
 russh = "0.50"
 russh-sftp = "2.1"
 objc2 = "0.6"
-objc2-app-kit = { version = "0.3", features = ["NSAppearance", "NSApplication", "NSImage", "NSMenu", "NSMenuItem", "NSStatusBarButton", "NSStatusItem", "NSView", "NSVisualEffectView", "NSGraphics", "NSWindow"] }
+objc2-app-kit = { version = "0.3", features = ["NSAlert", "NSAppearance", "NSApplication", "NSImage", "NSMenu", "NSMenuItem", "NSStatusBarButton", "NSStatusItem", "NSView", "NSVisualEffectView", "NSGraphics", "NSWindow"] }
 objc2-foundation = { version = "0.3", features = ["NSArray", "NSData", "NSDictionary", "NSLocale", "NSObject", "NSSet", "NSString"] }
 objc2-user-notifications = "0.3.2"
 block2 = "0.6"

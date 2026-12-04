@@ -190,10 +190,16 @@
         "viewReleaseDownloads": "檢視版本下載"
     },
     "native": {
+        "startup": {
+            "failedTitle": "Velquo 無法啟動",
+            "failedBody": "KDE Connect 服務初始化失敗。\n\n{{error}}\n\n日誌檔案：{{path}}",
+            "quitButton": "結束"
+        },
         "tray": {
             "openWindow": "開啟視窗",
             "pairNewDevice": "配對新裝置",
-            "quit": "結束 Velquo"
+            "quit": "結束 Velquo",
+            "stoppedTooltip": "Velquo — 事件通道已停止"
         },
         "menu": {
             "about": "關於 Velquo",

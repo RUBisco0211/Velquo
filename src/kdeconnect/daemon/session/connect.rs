@@ -151,7 +151,10 @@ impl KdeConnectDaemon {
         // Deduplicate burst inbound TCP connections from the same device within 800ms
         let now_ms = current_millis();
         {
-            let mut attempts = self.last_discovery_attempt_ms.lock().unwrap();
+            let mut attempts = self
+                .last_discovery_attempt_ms
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
             attempts.retain(|_, last| now_ms.saturating_sub(*last) <= DISCOVERY_ATTEMPT_TTL_MS);
             let key = format!("inbound:{}", peer_device_id);
             if let Some(last) = attempts.get(&key) {

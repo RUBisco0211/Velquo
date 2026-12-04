@@ -114,7 +114,7 @@ impl KdeConnectDaemon {
         let normalized = crate::i18n::normalize_preference(preference)
             .ok_or_else(|| anyhow::anyhow!("Unsupported language preference: {preference}"))?;
         {
-            let mut settings = self.app_settings.lock().unwrap();
+            let mut settings = self.app_settings.lock().unwrap_or_else(|e| e.into_inner());
             settings.language = normalized;
         }
         self.save_app_settings();

@@ -22,7 +22,6 @@ use gpui_kit::{
     },
     *,
 };
-use std::hash::{Hash, Hasher};
 use std::{collections::HashSet, future::Future, path::PathBuf, sync::Arc, time::Duration};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -183,9 +182,24 @@ pub struct MainView {
     busy: bool,
     autostart: bool,
     reset_inputs: bool,
-    artwork_key: u64,
+    /// Cover the current page is showing, so the payload is only fetched when
+    /// the content key actually changes.
+    artwork_key: Option<String>,
     artwork: Option<artwork::MediaArtwork>,
     _subscriptions: Vec<Subscription>,
+}
+
+/// The cover the current page should draw. Pages that never show artwork must
+/// not resolve or decode one, and a device without a cover key has nothing to
+/// fetch.
+fn visible_artwork_key(route: &Route, selected: Option<&DeviceView>) -> Option<String> {
+    if !matches!(route, Route::Device(..) | Route::Commands(..)) {
+        return None;
+    }
+    selected
+        .filter(|device| device.reachable)
+        .and_then(|device| device.now_playing.as_ref())
+        .and_then(|media| media.album_art_key.clone())
 }
 
 /// Mirror the React shell's selection rules without tying them to a renderer.
@@ -334,7 +348,7 @@ impl MainView {
             busy: false,
             autostart: services::autostart_enabled(),
             reset_inputs: false,
-            artwork_key: 0,
+            artwork_key: None,
             artwork: None,
             _subscriptions: subscriptions,
         };
@@ -414,19 +428,15 @@ impl MainView {
     }
 
     fn update_artwork(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let source = self
-            .selected()
-            .filter(|device| device.reachable)
-            .and_then(|device| device.now_playing.as_ref())
-            .and_then(|media| media.album_art_data.as_deref());
-        let mut hash = std::collections::hash_map::DefaultHasher::new();
-        source.hash(&mut hash);
-        let key = hash.finish();
-        if key == self.artwork_key {
+        let next_key = visible_artwork_key(&self.route, self.selected());
+        if next_key == self.artwork_key {
             return;
         }
-        let next = source.and_then(artwork::decode);
-        self.artwork_key = key;
+        let next = next_key
+            .as_deref()
+            .and_then(|key| self.daemon.get_album_art(key))
+            .and_then(|data| artwork::decode(&data));
+        self.artwork_key = next_key;
         if let Some(previous) = self.artwork.take() {
             cx.drop_image(previous.cover, Some(window));
             cx.drop_image(previous.backdrop, Some(window));
@@ -448,7 +458,7 @@ impl MainView {
         cx: &mut Context<Self>,
     ) {
         self.busy = true;
-        let task = crate::runtime::spawn(future);
+        let task = crate::runtime::Task::new(future);
         cx.spawn(async move |this, cx| {
             let result = task.await.unwrap_or_else(|e| Err(e.into()));
             let _ = this.update(cx, |this, cx| this.finish(result, cx));
@@ -686,7 +696,7 @@ impl MainView {
                                 });
                                 cx.spawn(async move |this, cx| match receiver.await {
                                     Ok(Ok(Some(paths))) if !paths.is_empty() => {
-                                        let task = crate::runtime::spawn(async move {
+                                        let task = crate::runtime::Task::new(async move {
                                             daemon
                                                 .send_files_to_device(&id, paths)
                                                 .await
@@ -2062,7 +2072,11 @@ fn device_icon(kind: &str) -> AppIcon {
 
 #[cfg(test)]
 mod tests {
-    use super::{reconcile_route, special_key, valid_url, DeviceView, HashSet, PairState, Route};
+    use super::{
+        reconcile_route, special_key, valid_url, visible_artwork_key, DeviceView, HashSet,
+        PairState, Route,
+    };
+    use crate::kdeconnect::daemon::NowPlayingInfo;
 
     #[test]
     fn media_subtitle_skips_missing_and_blank_fields() {
@@ -2131,6 +2145,65 @@ mod tests {
                 tr_with("device.offlineHours", &[("count", &hours.to_string())])
             );
         }
+    }
+
+    fn now_playing(art_key: Option<&str>) -> NowPlayingInfo {
+        NowPlayingInfo {
+            player: "player".into(),
+            title: "title".into(),
+            artist: "artist".into(),
+            album: "album".into(),
+            is_playing: true,
+            position_ms: 0,
+            position_updated_at_ms: 0,
+            length_ms: 0,
+            can_play: true,
+            can_pause: true,
+            can_go_next: true,
+            can_go_previous: true,
+            can_seek: true,
+            album_art_url: art_key.map(|_| "cover-url".to_string()),
+            album_art_key: art_key.map(ToString::to_string),
+        }
+    }
+
+    #[test]
+    fn artwork_is_only_resolved_on_device_pages() {
+        let mut playing = device("phone", true);
+        playing.now_playing = Some(now_playing(Some("cover-key")));
+
+        assert_eq!(
+            visible_artwork_key(&Route::Device("phone".into(), false), Some(&playing)),
+            Some("cover-key".to_string())
+        );
+        assert_eq!(
+            visible_artwork_key(&Route::Commands("phone".into()), Some(&playing)),
+            Some("cover-key".to_string())
+        );
+        for route in [Route::Pair, Route::Settings] {
+            assert_eq!(visible_artwork_key(&route, Some(&playing)), None);
+        }
+
+        let mut unreachable = playing.clone();
+        unreachable.reachable = false;
+        assert_eq!(
+            visible_artwork_key(&Route::Device("phone".into(), false), Some(&unreachable)),
+            None
+        );
+
+        let mut without_art = device("phone", true);
+        without_art.now_playing = None;
+        assert_eq!(
+            visible_artwork_key(&Route::Device("phone".into(), false), Some(&without_art)),
+            None
+        );
+
+        let mut pending_art = device("phone", true);
+        pending_art.now_playing = Some(now_playing(None));
+        assert_eq!(
+            visible_artwork_key(&Route::Device("phone".into(), false), Some(&pending_art)),
+            None
+        );
     }
 
     fn device(id: &str, paired: bool) -> DeviceView {

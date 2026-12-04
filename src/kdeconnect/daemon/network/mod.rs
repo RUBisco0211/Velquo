@@ -20,12 +20,12 @@ impl KdeConnectDaemon {
 
     async fn run_network_services(self: Arc<Self>) -> Result<()> {
         let (tcp_listener, chosen_port) = tcp::bind_tcp_listener().await?;
-        *self.tcp_port.lock().unwrap() = chosen_port;
+        *self.tcp_port.lock().unwrap_or_else(|e| e.into_inner()) = chosen_port;
         self.notify_ui();
 
         let udp_sock = udp::bind_udp_discovery_socket()?;
         let udp_arc = Arc::new(udp_sock);
-        *self.udp_socket.lock().unwrap() = Some(Arc::clone(&udp_arc));
+        *self.udp_socket.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::clone(&udp_arc));
         log::info!(
             "[udp] Bound UDP socket on 0.0.0.0:{} (broadcast=true, reuse_addr=true, reuse_port=true)",
             UDP_PORT
@@ -46,7 +46,7 @@ impl KdeConnectDaemon {
     /// Returns true ONLY if at least one already-paired (trusted) device is currently offline.
     /// Searching for new unpaired devices only happens when the user opens the "Pair new device" page.
     pub(super) fn should_auto_broadcast(&self) -> bool {
-        let devices = self.devices.lock().unwrap();
+        let devices = self.devices.lock().unwrap_or_else(|e| e.into_inner());
         devices
             .values()
             .any(|d| d.view.pair_state == PairState::Paired && !d.view.reachable)

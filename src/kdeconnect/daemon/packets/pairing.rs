@@ -19,7 +19,7 @@ impl KdeConnectDaemon {
                 .and_then(|record| record.ssh_host_key_fingerprint.clone())
         });
 
-        let mut devices = self.devices.lock().unwrap();
+        let mut devices = self.devices.lock().unwrap_or_else(|e| e.into_inner());
         let Some(entry) = devices.get_mut(device_id) else {
             return;
         };
@@ -53,7 +53,7 @@ impl KdeConnectDaemon {
                     drop(devices);
                     self.trusted_devices
                         .lock()
-                        .unwrap()
+                        .unwrap_or_else(|e| e.into_inner())
                         .insert(device_id.to_string(), rec);
                     self.save_trusted_devices();
                     self.request_device_telemetry(device_id);
@@ -114,7 +114,10 @@ impl KdeConnectDaemon {
             entry.album_art_in_flight.clear();
             drop(devices);
             self.teardown_sftp(device_id);
-            self.trusted_devices.lock().unwrap().remove(device_id);
+            self.trusted_devices
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .remove(device_id);
             self.save_trusted_devices();
         }
 
@@ -187,7 +190,7 @@ impl KdeConnectDaemon {
         if let Some(rec) = trusted_record {
             self.trusted_devices
                 .lock()
-                .unwrap()
+                .unwrap_or_else(|e| e.into_inner())
                 .insert(device_id.to_string(), rec);
             self.save_trusted_devices();
             self.request_device_telemetry(device_id);
@@ -248,7 +251,10 @@ impl KdeConnectDaemon {
             }
         }
         self.teardown_sftp(device_id);
-        self.trusted_devices.lock().unwrap().remove(device_id);
+        self.trusted_devices
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(device_id);
         self.save_trusted_devices();
         self.notify_ui();
         Ok(())

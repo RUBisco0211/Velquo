@@ -20,7 +20,7 @@ impl KdeConnectDaemon {
         }
 
         let device_name = {
-            let devices = self.devices.lock().unwrap();
+            let devices = self.devices.lock().unwrap_or_else(|e| e.into_inner());
             let entry = devices
                 .get(device_id)
                 .ok_or_else(|| anyhow!("Device {} not found", device_id))?;
@@ -75,7 +75,7 @@ impl KdeConnectDaemon {
         }
 
         let device_name = {
-            let devices = self.devices.lock().unwrap();
+            let devices = self.devices.lock().unwrap_or_else(|e| e.into_inner());
             let entry = devices
                 .get(device_id)
                 .ok_or_else(|| anyhow!("Device {} not found", device_id))?;
@@ -149,7 +149,7 @@ impl KdeConnectDaemon {
 
         // Insert all batch items under a single lock so item 0 appears at index 0 and notify_ui() fires once
         {
-            let mut guard = self.transfers.lock().unwrap();
+            let mut guard = self.transfers.lock().unwrap_or_else(|e| e.into_inner());
             for (idx, (transfer_id, file_path, filename, file_size)) in
                 batch_items.iter().enumerate().rev()
             {

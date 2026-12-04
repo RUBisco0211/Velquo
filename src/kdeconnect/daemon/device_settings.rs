@@ -21,7 +21,10 @@ impl KdeConnectDaemon {
 
         if !enabled {
             let prefix = format!("{}:", device_id);
-            let mut state = self.call_media_state.lock().unwrap();
+            let mut state = self
+                .call_media_state
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
             let prev_len = state.active_events.len();
             state.active_events.retain(|ev| !ev.starts_with(&prefix));
             if state.active_events.len() != prev_len {
@@ -36,7 +39,10 @@ impl KdeConnectDaemon {
         }
 
         {
-            let mut trusted = self.trusted_devices.lock().unwrap();
+            let mut trusted = self
+                .trusted_devices
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
             if let Some(rec) = trusted.get_mut(device_id) {
                 rec.pause_media_on_calls = enabled;
             }
@@ -60,7 +66,10 @@ impl KdeConnectDaemon {
         }
 
         {
-            let mut trusted = self.trusted_devices.lock().unwrap();
+            let mut trusted = self
+                .trusted_devices
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
             if let Some(rec) = trusted.get_mut(device_id) {
                 rec.auto_copy_otp = enabled;
             }
@@ -90,7 +99,10 @@ impl KdeConnectDaemon {
         }
 
         {
-            let mut trusted = self.trusted_devices.lock().unwrap();
+            let mut trusted = self
+                .trusted_devices
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
             if let Some(rec) = trusted.get_mut(device_id) {
                 rec.sync_notifications = enabled;
             }
@@ -122,7 +134,10 @@ impl KdeConnectDaemon {
         }
 
         {
-            let mut trusted = self.trusted_devices.lock().unwrap();
+            let mut trusted = self
+                .trusted_devices
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
             if let Some(rec) = trusted.get_mut(device_id) {
                 rec.allow_presenter = enabled;
             }
@@ -155,7 +170,10 @@ impl KdeConnectDaemon {
         }
 
         {
-            let mut trusted = self.trusted_devices.lock().unwrap();
+            let mut trusted = self
+                .trusted_devices
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
             if let Some(rec) = trusted.get_mut(device_id) {
                 rec.sync_clipboard = enabled;
             }
@@ -195,7 +213,10 @@ impl KdeConnectDaemon {
         }
 
         {
-            let mut trusted = self.trusted_devices.lock().unwrap();
+            let mut trusted = self
+                .trusted_devices
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
             if let Some(rec) = trusted.get_mut(device_id) {
                 rec.save_location = Some(target_str);
             }

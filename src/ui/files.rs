@@ -96,7 +96,7 @@ impl FileBrowser {
         let generation = self.directory.begin(path.clone());
         let daemon = self.daemon.clone();
         let id = self.device_id.clone();
-        let task = crate::runtime::spawn(async move { daemon.sftp_browse(&id, path).await });
+        let task = crate::runtime::Task::new(async move { daemon.sftp_browse(&id, path).await });
         cx.spawn(async move |this, cx| {
             let result = task.await.unwrap_or_else(|e| Err(e.into()));
             let _ = this.update(cx, |this, cx| {
@@ -130,7 +130,7 @@ impl FileBrowser {
         let daemon = self.daemon.clone();
         let id = self.device_id.clone();
         let path = entry.path.clone();
-        let task = crate::runtime::spawn(async move {
+        let task = crate::runtime::Task::new(async move {
             daemon
                 .sftp_download_file(&id, &entry.path, &entry.name)
                 .await
@@ -198,7 +198,7 @@ impl FileBrowser {
             {
                 return;
             }
-            let task = crate::runtime::spawn(async move {
+            let task = crate::runtime::Task::new(async move {
                 daemon
                     .sftp_delete_entry(&id, &entry.path, entry.is_dir)
                     .await

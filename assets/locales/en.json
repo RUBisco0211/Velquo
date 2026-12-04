@@ -192,10 +192,16 @@
         "viewReleaseDownloads": "View release downloads"
     },
     "native": {
+        "startup": {
+            "failedTitle": "Velquo could not start",
+            "failedBody": "KDE Connect services failed to initialize.\n\n{{error}}\n\nLog file: {{path}}",
+            "quitButton": "Quit"
+        },
         "tray": {
             "openWindow": "Open window",
             "pairNewDevice": "Pair new device",
-            "quit": "Quit Velquo"
+            "quit": "Quit Velquo",
+            "stoppedTooltip": "Velquo — event channel stopped"
         },
         "menu": {
             "about": "About Velquo",

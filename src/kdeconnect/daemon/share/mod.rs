@@ -56,14 +56,17 @@ impl ReceivedFileBatch {
 impl KdeConnectDaemon {
     pub(super) fn resolve_device_save_dir(&self, device_id: &str) -> PathBuf {
         let configured = {
-            let devices = self.devices.lock().unwrap();
+            let devices = self.devices.lock().unwrap_or_else(|e| e.into_inner());
             devices
                 .get(device_id)
                 .map(|d| d.view.save_location.trim().to_string())
                 .filter(|s| !s.is_empty())
         }
         .or_else(|| {
-            let trusted = self.trusted_devices.lock().unwrap();
+            let trusted = self
+                .trusted_devices
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
             trusted
                 .get(device_id)
                 .and_then(|r| r.save_location.clone())
@@ -104,7 +107,7 @@ impl KdeConnectDaemon {
     }
 
     pub(super) fn upsert_transfer(&self, item: TransferItem) {
-        let mut guard = self.transfers.lock().unwrap();
+        let mut guard = self.transfers.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(existing) = guard.iter_mut().find(|t| t.id == item.id) {
             *existing = item;
         } else {
@@ -116,7 +119,7 @@ impl KdeConnectDaemon {
     }
 
     pub(super) fn update_transfer_progress(&self, transfer_id: &str, bytes: u64) {
-        let mut guard = self.transfers.lock().unwrap();
+        let mut guard = self.transfers.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(existing) = guard.iter_mut().find(|t| t.id == transfer_id) {
             existing.transferred_bytes = bytes;
         }
@@ -131,7 +134,7 @@ impl KdeConnectDaemon {
         saved_path: Option<String>,
         error: Option<String>,
     ) {
-        let mut guard = self.transfers.lock().unwrap();
+        let mut guard = self.transfers.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(existing) = guard.iter_mut().find(|t| t.id == transfer_id) {
             existing.status = status.to_string();
             if status == "Completed" && existing.total_bytes > 0 {
@@ -158,7 +161,10 @@ impl KdeConnectDaemon {
         path: PathBuf,
     ) {
         let generation = {
-            let mut batches = self.received_file_batches.lock().unwrap();
+            let mut batches = self
+                .received_file_batches
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
             let batch = batches
                 .entry(device_id.to_string())
                 .or_insert_with(|| ReceivedFileBatch::new(device_name));
@@ -180,7 +186,10 @@ impl KdeConnectDaemon {
         let pending_transfer = self.has_pending_incoming_file(device_id);
 
         let batch = {
-            let mut batches = self.received_file_batches.lock().unwrap();
+            let mut batches = self
+                .received_file_batches
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
             match batches.get(device_id) {
                 Some(batch) if batch.generation == generation => {}
                 _ => return,
@@ -223,12 +232,16 @@ impl KdeConnectDaemon {
     }
 
     fn has_pending_incoming_file(&self, device_id: &str) -> bool {
-        self.transfers.lock().unwrap().iter().any(|transfer| {
-            transfer.device_id == device_id
-                && transfer.direction == "Incoming"
-                && transfer.kind == "File"
-                && transfer.status == "InProgress"
-        })
+        self.transfers
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .any(|transfer| {
+                transfer.device_id == device_id
+                    && transfer.direction == "Incoming"
+                    && transfer.kind == "File"
+                    && transfer.status == "InProgress"
+            })
     }
 }
 

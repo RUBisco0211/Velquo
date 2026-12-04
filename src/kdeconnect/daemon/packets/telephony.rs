@@ -38,7 +38,10 @@ impl KdeConnectDaemon {
                 // Only run `pause_mac_media_for_call` if we haven't already paused Mac media for this call
                 // (prevents a `ringing` -> `talking` transition from sending a second pause!)
                 let already_paused_for_this_call = {
-                    let mut state = self.call_media_state.lock().unwrap();
+                    let mut state = self
+                        .call_media_state
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner());
                     if state.is_pause_expired() {
                         state.active_events.clear();
                         state.paused_sources.clear();
@@ -59,7 +62,10 @@ impl KdeConnectDaemon {
                             tokio::task::spawn_blocking(pause_mac_media_for_call).await
                         {
                             if !newly_paused.is_empty() {
-                                let mut state = daemon.call_media_state.lock().unwrap();
+                                let mut state = daemon
+                                    .call_media_state
+                                    .lock()
+                                    .unwrap_or_else(|e| e.into_inner());
                                 if state.paused_sources.is_empty() {
                                     state.paused_at = Some(Instant::now());
                                     state.paused_at_secs = Some(current_secs());
@@ -74,7 +80,10 @@ impl KdeConnectDaemon {
             }
             "ringing" | "talking" if is_cancel => {
                 let (all_calls_ended, snapshot_seq) = {
-                    let mut state = self.call_media_state.lock().unwrap();
+                    let mut state = self
+                        .call_media_state
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner());
                     state
                         .active_events
                         .remove(&format!("{}:{}", device_id, event));
@@ -93,7 +102,10 @@ impl KdeConnectDaemon {
             }
             "missedCall" if !is_cancel => {
                 let (all_calls_ended, snapshot_seq) = {
-                    let mut state = self.call_media_state.lock().unwrap();
+                    let mut state = self
+                        .call_media_state
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner());
                     state
                         .active_events
                         .remove(&format!("{}:ringing", device_id));
@@ -118,7 +130,10 @@ impl KdeConnectDaemon {
             // momentary unpause during a `ringing (isCancel=true)` -> `talking` transition.
             tokio::time::sleep(Duration::from_millis(1000)).await;
             let (sources_to_resume, elapsed) = {
-                let mut state = daemon.call_media_state.lock().unwrap();
+                let mut state = daemon
+                    .call_media_state
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner());
                 if !state.active_events.is_empty() || state.seq != snapshot_seq {
                     return;
                 }

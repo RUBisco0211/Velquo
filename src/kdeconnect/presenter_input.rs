@@ -187,7 +187,7 @@ pub fn handle_presenter_packet(packet: &NetworkPacket) {
         let ratio = screen_w / screen_h;
 
         let (target_x, target_y) = {
-            let mut state = STATE.lock().unwrap();
+            let mut state = STATE.lock().unwrap_or_else(|e| e.into_inner());
             let now = Instant::now();
             // Reset to screen center if starting a new pointer gesture (matches presenterplugin.cpp 500ms timeout)
             if state

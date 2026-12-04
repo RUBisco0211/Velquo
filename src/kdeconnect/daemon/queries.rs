@@ -4,6 +4,7 @@ use anyhow::{anyhow, Result};
 use rustls::pki_types::CertificateDer;
 use std::net::{IpAddr, Ipv4Addr};
 use std::sync::atomic::Ordering;
+use std::sync::Arc;
 
 impl KdeConnectDaemon {
     pub fn get_local_ipv4s() -> Vec<(Ipv4Addr, Ipv4Addr)> {
@@ -27,7 +28,7 @@ impl KdeConnectDaemon {
     }
 
     pub fn get_host_info(&self) -> HostInfo {
-        let tcp_port = *self.tcp_port.lock().unwrap();
+        let tcp_port = *self.tcp_port.lock().unwrap_or_else(|e| e.into_inner());
         HostInfo {
             device_id: self.host.device_id.clone(),
             device_name: self.host.device_name.clone(),
@@ -43,7 +44,7 @@ impl KdeConnectDaemon {
     }
 
     pub fn get_devices_list(&self) -> Vec<DeviceView> {
-        let guard = self.devices.lock().unwrap();
+        let guard = self.devices.lock().unwrap_or_else(|e| e.into_inner());
         let mut list: Vec<DeviceView> = guard.values().map(|e| e.view.clone()).collect();
         list.sort_by(|a, b| {
             b.reachable
@@ -53,8 +54,17 @@ impl KdeConnectDaemon {
         list
     }
 
+    /// Resolves one cover by its content key. Takes the album-art lock alone,
+    /// so it never waits behind `get_devices_list` or a device-map clone.
+    pub fn get_album_art(&self, key: &str) -> Option<Arc<str>> {
+        self.album_art_store
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(key)
+    }
+
     pub fn get_transfers_list(&self) -> Vec<TransferItem> {
-        let guard = self.transfers.lock().unwrap();
+        let guard = self.transfers.lock().unwrap_or_else(|e| e.into_inner());
         let mut list = guard.clone();
         list.sort_by_key(|b| std::cmp::Reverse(b.timestamp_ms));
         list
@@ -63,7 +73,7 @@ impl KdeConnectDaemon {
     /// Starts TCP server, UDP discovery listener + periodic broadcaster, and mDNS service
     pub fn send_packet_to_device(&self, device_id: &str, packet: &NetworkPacket) -> Result<()> {
         let bytes = packet.serialize_line()?;
-        let devices = self.devices.lock().unwrap();
+        let devices = self.devices.lock().unwrap_or_else(|e| e.into_inner());
         let entry = devices
             .get(device_id)
             .ok_or_else(|| anyhow!("Device {} not found", device_id))?;
@@ -86,7 +96,7 @@ impl KdeConnectDaemon {
     }
 
     pub fn is_device_notifications_allowed(&self, device_id: &str) -> bool {
-        let devices = self.devices.lock().unwrap();
+        let devices = self.devices.lock().unwrap_or_else(|e| e.into_inner());
         devices
             .get(device_id)
             .map(|d| d.view.pair_state == PairState::Paired && d.view.sync_notifications)
@@ -94,7 +104,7 @@ impl KdeConnectDaemon {
     }
 
     pub fn is_device_auto_copy_otp_allowed(&self, device_id: &str) -> bool {
-        let devices = self.devices.lock().unwrap();
+        let devices = self.devices.lock().unwrap_or_else(|e| e.into_inner());
         devices
             .get(device_id)
             .map(|d| d.view.pair_state == PairState::Paired && d.view.auto_copy_otp)
@@ -102,7 +112,7 @@ impl KdeConnectDaemon {
     }
 
     pub fn is_device_pause_media_on_calls_allowed(&self, device_id: &str) -> bool {
-        let devices = self.devices.lock().unwrap();
+        let devices = self.devices.lock().unwrap_or_else(|e| e.into_inner());
         devices
             .get(device_id)
             .map(|d| d.view.pair_state == PairState::Paired && d.view.pause_media_on_calls)
@@ -122,7 +132,7 @@ impl KdeConnectDaemon {
     }
 
     pub fn is_device_presenter_allowed(&self, device_id: &str) -> bool {
-        let devices = self.devices.lock().unwrap();
+        let devices = self.devices.lock().unwrap_or_else(|e| e.into_inner());
         devices
             .get(device_id)
             .map(|d| d.view.pair_state == PairState::Paired && d.view.allow_presenter)
@@ -130,14 +140,14 @@ impl KdeConnectDaemon {
     }
 
     pub fn has_online_clipboard_sync_device(&self) -> bool {
-        let devices = self.devices.lock().unwrap();
+        let devices = self.devices.lock().unwrap_or_else(|e| e.into_inner());
         devices.values().any(|d| {
             d.view.reachable && d.view.pair_state == PairState::Paired && d.view.sync_clipboard
         })
     }
 
     pub(super) fn payload_peer_identity(&self, device_id: &str) -> Result<(IpAddr, Vec<u8>)> {
-        let devices = self.devices.lock().unwrap();
+        let devices = self.devices.lock().unwrap_or_else(|e| e.into_inner());
         let entry = devices
             .get(device_id)
             .ok_or_else(|| anyhow!("Device {} not found", device_id))?;

@@ -54,7 +54,7 @@ impl UpdateView {
         }
         self.loading = true;
         self.error = None;
-        let task = crate::runtime::spawn(services::check_update());
+        let task = crate::runtime::Task::new(services::check_update());
         cx.spawn(async move |this, cx| {
             let result = task.await.unwrap_or_else(|e| Err(e.into()));
             let _ = this.update(cx, |this, cx| {

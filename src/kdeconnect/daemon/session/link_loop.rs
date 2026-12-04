@@ -3,7 +3,7 @@ use crate::kdeconnect::packet::*;
 use anyhow::Result;
 use std::net::SocketAddr;
 use std::os::fd::RawFd;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::io::AsyncWriteExt;
@@ -64,12 +64,10 @@ where
                     }
                 } else {
                     unacked_since = None;
-                    let is_currently_paired = daemon
-                        .devices
-                        .lock()
-                        .ok()
-                        .and_then(|d| d.get(&device_id).map(|e| e.view.pair_state == PairState::Paired))
-                        .unwrap_or(false);
+                    // Read this link's own flag rather than the device map: it is
+                    // the same fact, kept in step by `set_pair_state`, and avoids
+                    // taking the map lock on every heartbeat.
+                    let is_currently_paired = paired_flag.load(Ordering::Acquire);
 
                     // Only send application-layer keepalive packets when PAIRED!
                     // In KDE Connect, sending any non-`kdeconnect.pair` packet to an unpaired device
@@ -153,7 +151,7 @@ where
     // Mark offline if this was the latest active connection generation
     let mut became_offline = false;
     {
-        let mut devices = daemon.devices.lock().unwrap();
+        let mut devices = daemon.devices.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(entry) = devices.get_mut(&device_id) {
             if entry.connection_generation == generation {
                 entry.view.reachable = false;

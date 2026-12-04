@@ -117,7 +117,7 @@ impl KdeConnectDaemon {
     pub fn broadcast_host_battery(&self, charge: i32, is_charging: bool) {
         let pkt = NetworkPacket::battery_status(charge, is_charging);
         let paired_online_ids: Vec<String> = {
-            let devices = self.devices.lock().unwrap();
+            let devices = self.devices.lock().unwrap_or_else(|e| e.into_inner());
             devices
                 .values()
                 .filter(|d| d.view.reachable && d.view.pair_state == PairState::Paired)

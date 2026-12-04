@@ -62,6 +62,15 @@ impl KdeConnectDaemon {
                             player,
                             data_url.len()
                         );
+                        // Store the payload under its content key first and release
+                        // that lock before touching the device map, so the two
+                        // mutexes are never held together.
+                        let art_key = AlbumArtStore::content_key(&data_url);
+                        daemon
+                            .album_art_store
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .insert(art_key.clone(), data_url);
                         if let Ok(mut devices) = daemon.devices.lock() {
                             if let Some(entry) = devices.get_mut(&dev_id) {
                                 entry.album_art_in_flight.remove(&album_art_url);
@@ -76,14 +85,14 @@ impl KdeConnectDaemon {
                                 }
                                 entry
                                     .album_art_cache
-                                    .insert(album_art_url.clone(), data_url.clone());
+                                    .insert(album_art_url.clone(), art_key.clone());
 
                                 // Attach to any matching player entry
                                 for p_info in entry.mpris_players.values_mut() {
                                     if p_info.album_art_url.as_deref()
                                         == Some(album_art_url.as_str())
                                     {
-                                        p_info.album_art_data = Some(data_url.clone());
+                                        p_info.album_art_key = Some(art_key.clone());
                                     }
                                 }
                                 Self::recompute_active_mpris(entry);
@@ -107,7 +116,7 @@ impl KdeConnectDaemon {
                                         == Some(album_art_url.as_str())
                                     {
                                         p_info.album_art_url = None;
-                                        p_info.album_art_data = None;
+                                        p_info.album_art_key = None;
                                     }
                                 }
                                 Self::recompute_active_mpris(entry);
@@ -131,7 +140,7 @@ impl KdeConnectDaemon {
             );
 
             let newly_added_players: Vec<String> = {
-                let mut devices = self.devices.lock().unwrap();
+                let mut devices = self.devices.lock().unwrap_or_else(|e| e.into_inner());
                 let Some(entry) = devices.get_mut(device_id) else {
                     return;
                 };

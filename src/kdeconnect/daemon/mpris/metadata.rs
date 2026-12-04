@@ -113,7 +113,7 @@ pub(super) fn handle_player_metadata_update(
     let mut art_to_request: Option<(String, String)> = None;
 
     {
-        let mut devices = daemon.devices.lock().unwrap();
+        let mut devices = daemon.devices.lock().unwrap_or_else(|e| e.into_inner());
         let Some(entry) = devices.get_mut(device_id) else {
             return;
         };
@@ -161,7 +161,7 @@ pub(super) fn handle_player_metadata_update(
         // Retaining the previous track's cover here would make the UI treat it as native
         // artwork for the new track (skipping the iTunes fallback), and if the phone never
         // answers `mpris_request_album_art` the stale cover would stay stuck forever.
-        let album_art_data = if let Some(ref url) = album_art_url {
+        let album_art_key = if let Some(ref url) = album_art_url {
             if let Some(cached) = entry.album_art_cache.get(url) {
                 Some(cached.clone())
             } else {
@@ -183,7 +183,7 @@ pub(super) fn handle_player_metadata_update(
                     .as_ref()
                     .is_some_and(|p| p.album_art_url.as_deref() == Some(url.as_str()));
                 if same_art_url {
-                    prev_player.as_ref().and_then(|p| p.album_art_data.clone())
+                    prev_player.as_ref().and_then(|p| p.album_art_key.clone())
                 } else {
                     None
                 }
@@ -240,7 +240,7 @@ pub(super) fn handle_player_metadata_update(
                 player,
                 is_playing,
                 !title.is_empty(),
-                album_art_data.is_some()
+                album_art_key.is_some()
             );
             entry.mpris_players.insert(
                 player.to_string(),
@@ -259,7 +259,7 @@ pub(super) fn handle_player_metadata_update(
                     can_go_previous,
                     can_seek,
                     album_art_url,
-                    album_art_data,
+                    album_art_key,
                 },
             );
         }
@@ -292,7 +292,7 @@ pub(super) fn handle_player_metadata_update(
                     for p_info in entry.mpris_players.values_mut() {
                         if p_info.album_art_url.as_deref() == Some(req_url.as_str()) {
                             p_info.album_art_url = None;
-                            p_info.album_art_data = None;
+                            p_info.album_art_key = None;
                         }
                     }
                     KdeConnectDaemon::recompute_active_mpris(entry);

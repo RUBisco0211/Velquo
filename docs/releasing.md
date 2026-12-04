@@ -4,7 +4,7 @@ The package version is defined in the root `Cargo.toml`. Update it and the root
 lockfile together:
 
 ```sh
-python3 scripts/update-version.py 2.0.0
+python3 scripts/update-version.py 2.0.1
 ```
 
 The helper does not build, sign, tag, push or publish anything. Review its
@@ -30,8 +30,8 @@ the packaged application before a release.
 Commit the version change, then push a matching tag:
 
 ```sh
-git tag v2.0.0
-git push origin v2.0.0
+git tag v2.0.1
+git push origin v2.0.1
 ```
 
 `.github/workflows/package.yml` builds `aarch64-apple-darwin`, verifies that the
@@ -45,12 +45,12 @@ tag matches `Cargo.toml`, and produces:
 The workflow uploads the ZIP, DMG, and checksum as build artifacts and, for a
 `v*` tag, publishes a GitHub release with generated notes. A manual
 `workflow_dispatch` run performs the same build and uploads artifacts without
-creating a release. Tags containing a hyphen, such as `v2.0.0-beta.1`, are marked
-as prereleases; their bundle metadata uses the numeric `2.0.0` version while the
+creating a release. Tags containing a hyphen, such as `v2.0.1-beta.1`, are marked
+as prereleases; their bundle metadata uses the numeric `2.0.1` version while the
 release tag retains the prerelease suffix.
 
 The app's update check reads this fork's latest stable GitHub release. Keep tags
-aligned with the package version, for example `v2.0.0` for version `2.0.0`.
+aligned with the package version, for example `v2.0.1` for version `2.0.1`.
 There is no separate updater manifest or automatic binary installer.
 
 ## Signing

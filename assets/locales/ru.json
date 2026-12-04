@@ -196,10 +196,16 @@
         "viewReleaseDownloads": "Открыть страницу загрузки"
     },
     "native": {
+        "startup": {
+            "failedTitle": "Не удалось запустить Velquo",
+            "failedBody": "Не удалось инициализировать службы KDE Connect.\n\n{{error}}\n\nФайл журнала: {{path}}",
+            "quitButton": "Выйти"
+        },
         "tray": {
             "openWindow": "Открыть окно",
             "pairNewDevice": "Связать устройство",
-            "quit": "Завершить Velquo"
+            "quit": "Завершить Velquo",
+            "stoppedTooltip": "Velquo — канал событий остановлен"
         },
         "menu": {
             "about": "О программе Velquo",

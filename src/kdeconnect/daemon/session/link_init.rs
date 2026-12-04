@@ -5,7 +5,7 @@ use anyhow::{anyhow, Result};
 use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::os::fd::RawFd;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use tokio::io::{AsyncRead, AsyncWrite, BufReader};
 use tokio::sync::{mpsc, oneshot};
@@ -62,7 +62,10 @@ impl KdeConnectDaemon {
             saved_save_location,
             saved_run_commands,
         ) = {
-            let trusted = self.trusted_devices.lock().unwrap();
+            let trusted = self
+                .trusted_devices
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
             if let Some(rec) = trusted.get(&device_id) {
                 if rec.cert_der != peer_cert_der {
                     log::error!(
@@ -109,7 +112,7 @@ impl KdeConnectDaemon {
         let (abort_tx, abort_rx) = oneshot::channel::<()>();
 
         let (generation, paired_flag) = {
-            let mut devices = self.devices.lock().unwrap();
+            let mut devices = self.devices.lock().unwrap_or_else(|e| e.into_inner());
             let mut prev_abort: Option<oneshot::Sender<()>> = None;
             let next_gen = if let Some(existing) = devices.get_mut(&device_id) {
                 prev_abort = existing.abort_tx.take();
@@ -136,7 +139,18 @@ impl KdeConnectDaemon {
                     _ => PairState::NotPaired,
                 }
             };
-            let paired_flag = Arc::new(AtomicBool::new(pair_state == PairState::Paired));
+            // Reuse the existing flag when the device is already known: a fresh
+            // `Arc` per connection would leave the superseded link holding a copy
+            // that unpairing can no longer reach.
+            let paired_flag = match devices.get(&device_id) {
+                Some(existing) => {
+                    existing
+                        .paired
+                        .store(pair_state == PairState::Paired, Ordering::Release);
+                    Arc::clone(&existing.paired)
+                }
+                None => Arc::new(AtomicBool::new(pair_state == PairState::Paired)),
+            };
 
             let verification_key = devices
                 .get(&device_id)
@@ -156,23 +170,22 @@ impl KdeConnectDaemon {
                 prev_mpris_order,
                 prev_active_mpris,
                 prev_art_cache,
-            ) = devices
-                .get(&device_id)
-                .map(|d| {
-                    (
-                        d.view.battery_charge,
-                        d.view.battery_charging,
-                        d.view.cellular_network_type.clone(),
-                        d.view.cellular_signal_strength,
-                        d.view.sim_signals.clone(),
-                        d.view.now_playing.clone(),
-                        d.mpris_players.clone(),
-                        d.mpris_player_order.clone(),
-                        d.active_mpris_player.clone(),
-                        d.album_art_cache.clone(),
-                    )
-                })
-                .unwrap_or((
+            ) = match devices.get_mut(&device_id) {
+                Some(d) => (
+                    d.view.battery_charge,
+                    d.view.battery_charging,
+                    d.view.cellular_network_type.clone(),
+                    d.view.cellular_signal_strength,
+                    d.view.sim_signals.clone(),
+                    d.view.now_playing.clone(),
+                    d.mpris_players.clone(),
+                    d.mpris_player_order.clone(),
+                    d.active_mpris_player.clone(),
+                    // Taken, never cloned: this entry is replaced below, so a
+                    // second copy would only double the peak under this lock.
+                    std::mem::take(&mut d.album_art_cache),
+                ),
+                None => (
                     None,
                     None,
                     None,
@@ -183,7 +196,8 @@ impl KdeConnectDaemon {
                     Vec::new(),
                     None,
                     HashMap::new(),
-                ));
+                ),
+            };
 
             let prev_notifications = devices
                 .get(&device_id)

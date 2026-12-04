@@ -7,6 +7,41 @@ Current architecture and validation live in [architecture.md](architecture.md).
 Source: full codebase review (Nov 2026).  
 The predecessor's static checks passed (`cargo check`, TypeScript, ESLint); items below are runtime, security, logic, and state issues.
 
+## Architecture review — current fork
+
+Source: read-only architecture review of the native fork at `main@4bd70c8`
+(61 files, 17,559 lines), then the fixes below. Unlike the rest of this file,
+these entries are current, not archival. Review text and the per-item reasoning
+are kept in [hardening-plan.md](hardening-plan.md).
+
+- [x] **Bound device-triggered run commands (R6)** — `spawn_blocking` plus `Command::output()` became `tokio::process` with piped stdio: stdout and stderr are drained concurrently under a 64 KiB per-stream cap, a 30 s timeout kills and reaps the child, `kill_on_drop` covers shutdown, and a per device/key gate rejects a re-triggered command. The wire format is unchanged.  
+      Was: no timeout, no output cap, no process reclamation and no de-duplication, so one paired device could permanently occupy the blocking pool and grow memory without bound.  
+      `src/kdeconnect/daemon/run_commands.rs:14–16`, `:23`, `:79`, `:114`; tests at `:539–566`.
+
+- [x] **Stop carrying cover bytes in device state (R1)** — `NowPlayingInfo.album_art_data` became `album_art_key`, the first 16 bytes of the payload SHA-256. Payloads live in `AlbumArtStore`, keyed by content under a 48 MiB byte budget, resolved through `queries::get_album_art` behind their own mutex and returned as `Arc<str>`. `DeviceEntry.album_art_cache` is URL → key and is taken with `mem::take` when a link is rebuilt. The UI resolves a cover only when the key changes and only on the device/commands pages.  
+      Was: every state event cloned the full base64 data URL out of `get_devices_list`, every frame hashed it again, and every reconnect cloned the whole per-device cache under the device lock.  
+      `src/kdeconnect/daemon/model.rs:230–281`, `queries.rs:59`, `mpris/mod.rs:65–90`, `session/link_init.rs:186`, `src/ui/main_view.rs:195`, `:428`.
+
+- [x] **Make a failed UI event pipeline observable (R2)** — `Bridge::send` logs the message kind it could not deliver, the pump logs its own exit and switches the tray tooltip to a localized warning, and a daemon construction failure is logged, reported in a native alert with the log path, and exits non-zero instead of panicking before any window exists.  
+      Was: `let _ = try_send(...)`, no exit path, and `.expect("Initialize KDE Connect")`, which a LaunchAgent run turned into a silent no-start.  
+      `src/desktop.rs:54`, `:259`, `:462`, `:576`; `native.startup.*` and `native.tray.stoppedTooltip` in all six catalogs.
+
+- [x] **Make protocol-core locks poison tolerant (R2)** — All 80 bare `lock().unwrap()` sites under `src/kdeconnect/` now use `.lock().unwrap_or_else(|e| e.into_inner())`, matching the idiom already used in `share/mod.rs` and `clipboard.rs`. One panic inside a critical section can no longer become a second panic in the pump. Locks outside the protocol core still read `.ok()` / `if let Ok(..)`.
+
+- [ ] **Panic boundary around the UI event pump (R2)** — Deliberately not added. Catching a panic that interrupts a handler halfway through a UI update leaves a half-applied state, and the realistic trigger (a poisoned `devices` mutex) is gone with the lock policy above. Revisit only with evidence of a handler panic that the process survives.
+
+- [x] **Cancel window-scoped protocol work on close (R3)** — `runtime::Task` aborts its task on drop and is used by the file browser (browse, download, delete), `MainView::run`, the send-files picker and the update check; jobs that must outlive their caller call `Task::detach()`. `runtime::spawn` remains the fire-and-forget handle for protocol work.  
+      Was: dropping a GPUI task dropped a `JoinHandle`, which does not cancel the tokio task, so closing the window left a download writing to disk with nobody to receive the result.  
+      `src/runtime.rs:77–121`; call sites at `src/ui/files.rs:99`, `:133`, `:201`, `src/ui/main_view.rs:461`, `:699`, `src/ui/update.rs:57`, `src/desktop.rs:580`.
+
+- [x] **One paired flag per device (R5)** — Reconnecting reuses the existing `Arc<AtomicBool>` and resets it, so unpairing reaches the link that is still closing; the heartbeat reads that flag instead of taking the device map lock every 2 s. `set_pair_state` asserts in debug builds that the flag still mirrors `view.pair_state`, and a unit test pins the invariant.  
+      Was: each connection built a fresh flag, leaving the superseded link holding a copy that `set_pair_state` could not reach.  
+      `src/kdeconnect/daemon/session/link_init.rs:145`, `session/link_loop.rs:67`, `model.rs` (`set_pair_state` + test).
+
+- [ ] **Shrink the Tokio runtime or move repeated blocking calls off it (R4)** — Not actioned. The cited blocking calls are a few-KB key read, a few-KB JSON write and one `getifaddrs` per datagram, all in the microsecond-to-millisecond range, which cannot exhaust four workers. Raising `worker_threads` without a measurement would hide that. The one cheap follow-up is caching `get_local_ipv4s()` instead of calling `if_addrs` per UDP datagram (`network/udp.rs`), which is a syscall-count detail rather than an architecture problem.
+
+- [x] **Verified, not defects** — The review's lock-order audit found no inversion across `devices`, `trusted_devices`, `call_media_state` and `call_paused_media_store`; the OTP byte-slice in `notifications/otp.rs` is length-checked and stays on character boundaries; and every media/Control Center FFI wait (`macos_media.rs`) is called from `spawn_blocking`, so none of them blocks the GPUI main thread.
+
 ## Critical — Security
 
 - [x] **Gate all non-pair packets on pairing** — Implemented with a lock-free `AtomicBool` fast-path plus defense-in-depth checks in share, MPRIS, and SFTP.  

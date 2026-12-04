@@ -47,7 +47,7 @@ impl KdeConnectDaemon {
 
     pub fn send_host_mpris_to_device(&self, device_id: &str) {
         let maybe_sender = {
-            let devices = self.devices.lock().unwrap();
+            let devices = self.devices.lock().unwrap_or_else(|e| e.into_inner());
             devices.get(device_id).and_then(|d| d.sender.clone())
         };
         let Some(sender) = maybe_sender else {
@@ -91,7 +91,7 @@ pub(crate) fn spawn_media_broadcaster(daemon: Arc<KdeConnectDaemon>) {
             media_notify.notified().await;
 
             let online_paired_ids: Vec<String> = {
-                let devices = daemon.devices.lock().unwrap();
+                let devices = daemon.devices.lock().unwrap_or_else(|e| e.into_inner());
                 devices
                     .values()
                     .filter(|d| d.view.reachable && d.view.pair_state == PairState::Paired)
@@ -140,7 +140,9 @@ pub(crate) fn spawn_media_broadcaster(daemon: Arc<KdeConnectDaemon>) {
             };
 
             let (list_changed, meta_changed) = {
-                let mut sig_guard = last_broadcast_sig_store().lock().unwrap();
+                let mut sig_guard = last_broadcast_sig_store()
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner());
                 let lc = sig_guard
                     .as_ref()
                     .map(|prev| prev.7 != current_sig.7)

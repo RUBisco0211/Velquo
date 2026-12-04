@@ -3,7 +3,7 @@ use crate::{i18n, kdeconnect::daemon::KdeConnectDaemon, logger::AppLogger, runti
 use gpui_kit::*;
 use std::{
     collections::HashMap,
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc,
@@ -26,6 +26,23 @@ pub enum Message {
     Quit,
 }
 
+impl Message {
+    /// Static label used when a message cannot be delivered.
+    fn kind(&self) -> &str {
+        match self {
+            Message::Event(event, _) => event.as_str(),
+            Message::Dispatch(_) => "dispatch",
+            Message::Open(_) => "open",
+            Message::Close(_) => "close",
+            Message::Tray(_) => "tray",
+            Message::Browse(..) => "browse",
+            Message::Update(_) => "update",
+            Message::Closed(_) => "closed",
+            Message::Quit => "quit",
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct Bridge {
     pub sender: async_channel::Sender<Message>,
@@ -35,7 +52,16 @@ pub struct Bridge {
 
 impl Bridge {
     pub fn send(&self, message: Message) {
-        let _ = self.sender.try_send(message);
+        if let Err(error) = self.sender.try_send(message) {
+            // The UI pump is the only consumer. If it is gone the app cannot
+            // recover, so record why the message was dropped instead of
+            // failing silently.
+            let reason = if error.is_closed() { "closed" } else { "full" };
+            log::error!(
+                "[bridge] UI event channel is {reason}; dropped '{}'",
+                error.into_inner().kind()
+            );
+        }
     }
     pub fn set_focused(&self, focused: bool) {
         self.focused.store(focused, Ordering::Release);
@@ -228,6 +254,20 @@ impl Desktop {
         cx.activate(true);
     }
 
+    /// The event pump is the only path from daemon events to the UI. Once it
+    /// stops, flag it on the tray instead of looking like a frozen app.
+    fn event_loop_stopped(&mut self) {
+        let tip = i18n::tr_current("native.tray.stoppedTooltip");
+        match &self.tray {
+            Some(tray) => {
+                if let Err(error) = tray.set_tooltip(Some(tip)) {
+                    log::error!("[tray] Failed to report a stopped event loop: {error}");
+                }
+            }
+            None => log::error!("[tray] No tray icon available to report a stopped event loop"),
+        }
+    }
+
     fn rebuild_tray(&mut self, devices: Vec<(String, String, String)>) {
         let result = (|| -> anyhow::Result<TrayMenu> {
             let menu = TrayMenu::new();
@@ -416,14 +456,47 @@ impl Desktop {
     }
 }
 
+/// A failed daemon construction leaves nothing to run: no identity, no trust
+/// store, no window. Report it where a LaunchAgent launch can still see it and
+/// exit instead of aborting inside the panic handler.
+fn report_startup_failure(error: &anyhow::Error, log_path: &Path) -> ! {
+    log::error!("[startup] KDE Connect daemon initialization failed: {error:#}");
+    // The stored language preference lives behind the daemon, so fall back to
+    // the system language for this one message.
+    i18n::set_current(i18n::resolve("system"));
+    let detail = format!("{error:#}");
+    let log_path = log_path.display().to_string();
+    let body = i18n::tr_current_with(
+        "native.startup.failedBody",
+        &[("error", &detail), ("path", &log_path)],
+    );
+    let title = i18n::tr_current("native.startup.failedTitle");
+    let button = i18n::tr_current("native.startup.quitButton");
+
+    if let Some(mtm) = objc2_foundation::MainThreadMarker::new() {
+        use objc2_app_kit::{NSAlert, NSAlertStyle};
+        use objc2_foundation::NSString;
+        let _app = objc2_app_kit::NSApplication::sharedApplication(mtm);
+        let alert = NSAlert::new(mtm);
+        alert.setAlertStyle(NSAlertStyle::Critical);
+        alert.setMessageText(&NSString::from_str(&title));
+        alert.setInformativeText(&NSString::from_str(&body));
+        alert.addButtonWithTitle(&NSString::from_str(&button));
+        alert.runModal();
+    }
+    std::process::exit(1);
+}
+
 pub fn run() {
     let log_path = AppLogger::init();
     let config_dir = dirs::data_dir()
         .unwrap_or_else(|| PathBuf::from("."))
         .join("dev.vsnth.velquo");
     let downloads = dirs::download_dir().unwrap_or_else(|| config_dir.join("Downloads"));
-    let daemon =
-        KdeConnectDaemon::new(config_dir, downloads, log_path).expect("Initialize KDE Connect");
+    let daemon = match KdeConnectDaemon::new(config_dir, downloads, log_path.clone()) {
+        Ok(daemon) => daemon,
+        Err(error) => report_startup_failure(&error, &log_path),
+    };
     i18n::set_current(daemon.resolved_locale());
     let (sender, receiver) = async_channel::unbounded();
     let bridge = Bridge {
@@ -499,9 +572,12 @@ pub fn run() {
             while let Ok(message) = receiver.recv().await {
                 cx.update(|cx| desktop.update(cx, |desktop, cx| desktop.message(message, cx)));
             }
+            // Nothing else drains the channel: from here on the UI is frozen.
+            log::error!("[bridge] UI event loop stopped: every sender was dropped");
+            cx.update(|cx| desktop.update(cx, |desktop, _| desktop.event_loop_stopped()));
         })
         .detach();
-        runtime::spawn(async move {
+        runtime::Task::new(async move {
             tokio::time::sleep(std::time::Duration::from_secs(10)).await;
             loop {
                 if let Ok(Some(update)) = crate::services::check_update().await {
@@ -511,7 +587,9 @@ pub fn run() {
                 }
                 tokio::time::sleep(std::time::Duration::from_secs(8 * 60 * 60)).await;
             }
-        });
+        })
+        // Must outlive every window: it only enqueues update prompts.
+        .detach();
     });
 }
 
@@ -547,5 +625,29 @@ mod tests {
         bridge.pending.store(false, Ordering::Release);
         bridge.emit("velquo://state-updated", serde_json::Value::Null);
         assert_eq!(receiver.len(), 1);
+    }
+
+    #[test]
+    fn message_kinds_identify_what_was_dropped() {
+        assert_eq!(Message::Quit.kind(), "quit");
+        assert_eq!(Message::Open(None).kind(), "open");
+        assert_eq!(Message::Tray(Vec::new()).kind(), "tray");
+        assert_eq!(
+            Message::Event("velquo://state-updated".into(), serde_json::Value::Null).kind(),
+            "velquo://state-updated"
+        );
+    }
+
+    #[test]
+    fn a_closed_channel_drops_messages_without_panicking() {
+        let (sender, receiver) = async_channel::unbounded();
+        let bridge = Bridge {
+            sender,
+            pending: Arc::new(AtomicBool::new(false)),
+            focused: Arc::new(AtomicBool::new(false)),
+        };
+        drop(receiver);
+        bridge.send(Message::Quit);
+        bridge.emit("velquo://state-updated", serde_json::Value::Null);
     }
 }

@@ -190,10 +190,16 @@
         "viewReleaseDownloads": "릴리스 다운로드 보기"
     },
     "native": {
+        "startup": {
+            "failedTitle": "Velquo를 시작할 수 없습니다",
+            "failedBody": "KDE Connect 서비스를 초기화하지 못했습니다.\n\n{{error}}\n\n로그 파일: {{path}}",
+            "quitButton": "종료"
+        },
         "tray": {
             "openWindow": "창 열기",
             "pairNewDevice": "새 기기 페어링",
-            "quit": "Velquo 종료"
+            "quit": "Velquo 종료",
+            "stoppedTooltip": "Velquo — 이벤트 채널이 중지되었습니다"
         },
         "menu": {
             "about": "Velquo 정보",

@@ -9,7 +9,10 @@ impl KdeConnectDaemon {
     pub fn copy_text_to_clipboard(self: &Arc<Self>, text: &str) -> Result<()> {
         let new_count = write_macos_clipboard_text(text)
             .ok_or_else(|| anyhow!("Failed to write text to the macOS clipboard"))?;
-        let mut state = self.clipboard_state.lock().unwrap();
+        let mut state = self
+            .clipboard_state
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         state.last_content = text.to_string();
         state.last_timestamp_ms = current_millis();
         state.last_change_count = new_count;
@@ -20,7 +23,7 @@ impl KdeConnectDaemon {
     /// explicit whole-word or multi-word OTP/2FA verification context.
     pub fn broadcast_clipboard_to_synced_devices(&self, pkt: &NetworkPacket) {
         let synced_online_ids: Vec<String> = {
-            let devices = self.devices.lock().unwrap();
+            let devices = self.devices.lock().unwrap_or_else(|e| e.into_inner());
             devices
                 .values()
                 .filter(|d| {
@@ -38,7 +41,7 @@ impl KdeConnectDaemon {
 
     pub fn send_host_clipboard_connect_to_device(&self, device_id: &str) {
         let maybe_sender = {
-            let devices = self.devices.lock().unwrap();
+            let devices = self.devices.lock().unwrap_or_else(|e| e.into_inner());
             devices
                 .get(device_id)
                 .filter(|d| d.view.pair_state == PairState::Paired && d.view.sync_clipboard)
@@ -49,7 +52,10 @@ impl KdeConnectDaemon {
         };
 
         let existing_ts = {
-            let state = self.clipboard_state.lock().unwrap();
+            let state = self
+                .clipboard_state
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
             state.last_timestamp_ms
         };
 
@@ -73,7 +79,7 @@ impl KdeConnectDaemon {
         packet: &NetworkPacket,
     ) {
         let is_allowed = {
-            let devices = self.devices.lock().unwrap();
+            let devices = self.devices.lock().unwrap_or_else(|e| e.into_inner());
             devices
                 .get(device_id)
                 .map(|d| d.view.pair_state == PairState::Paired && d.view.sync_clipboard)
@@ -96,7 +102,11 @@ impl KdeConnectDaemon {
 
         if packet.packet_type == PACKET_TYPE_CLIPBOARD_CONNECT {
             let remote_ts = packet.get_i64("timestamp").unwrap_or(0);
-            let local_ts = self.clipboard_state.lock().unwrap().last_timestamp_ms;
+            let local_ts = self
+                .clipboard_state
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .last_timestamp_ms;
             if remote_ts == 0 || (local_ts > 0 && remote_ts < local_ts) {
                 log::debug!(
                     "[clipboard-in] Ignoring older clipboard.connect from '{}' (remote_ts={}, local_ts={})",
@@ -115,7 +125,10 @@ impl KdeConnectDaemon {
             .unwrap_or_else(current_millis);
 
         {
-            let mut state = self.clipboard_state.lock().unwrap();
+            let mut state = self
+                .clipboard_state
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
             if state.last_content == text_to_write {
                 return;
             }
@@ -130,7 +143,10 @@ impl KdeConnectDaemon {
         );
 
         if let Some(new_count) = write_macos_clipboard_text(&text_to_write) {
-            let mut state = self.clipboard_state.lock().unwrap();
+            let mut state = self
+                .clipboard_state
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
             state.last_change_count = new_count;
         }
     }
@@ -144,7 +160,10 @@ pub(super) fn spawn_clipboard_monitor(daemon: Arc<KdeConnectDaemon>) {
             clip_interval.tick().await;
             let current_count = get_macos_pasteboard_change_count();
             let count_changed = {
-                let state = daemon.clipboard_state.lock().unwrap();
+                let state = daemon
+                    .clipboard_state
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner());
                 current_count != state.last_change_count
             };
             if !count_changed {
@@ -152,7 +171,10 @@ pub(super) fn spawn_clipboard_monitor(daemon: Arc<KdeConnectDaemon>) {
             }
 
             {
-                let mut state = daemon.clipboard_state.lock().unwrap();
+                let mut state = daemon
+                    .clipboard_state
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner());
                 state.last_change_count = current_count;
             }
 
@@ -162,7 +184,10 @@ pub(super) fn spawn_clipboard_monitor(daemon: Arc<KdeConnectDaemon>) {
 
             if let Some(text) = read_macos_clipboard_text() {
                 let should_broadcast = {
-                    let mut state = daemon.clipboard_state.lock().unwrap();
+                    let mut state = daemon
+                        .clipboard_state
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner());
                     if state.last_content == text {
                         false
                     } else {

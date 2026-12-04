@@ -49,7 +49,7 @@ pub(super) fn spawn_udp_receive_loop(daemon: Arc<KdeConnectDaemon>, udp: Arc<Udp
 
 impl KdeConnectDaemon {
     pub async fn broadcast_udp_discovery(&self) {
-        let tcp_port = *self.tcp_port.lock().unwrap();
+        let tcp_port = *self.tcp_port.lock().unwrap_or_else(|e| e.into_inner());
         let packet = NetworkPacket::udp_discovery(&self.host, tcp_port);
         let bytes = match packet.serialize_line() {
             Ok(b) => b,
@@ -89,7 +89,11 @@ impl KdeConnectDaemon {
 
         // Fallback to global broadcast only if no subnet broadcast succeeded
         if !sent_any {
-            let maybe_sock = self.udp_socket.lock().unwrap().clone();
+            let maybe_sock = self
+                .udp_socket
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .clone();
             if let Some(sock) = maybe_sock {
                 let _ = sock
                     .send_to(&bytes, SocketAddrV4::new(Ipv4Addr::BROADCAST, UDP_PORT))
@@ -102,13 +106,17 @@ impl KdeConnectDaemon {
         let ip: IpAddr = ip_str
             .parse()
             .with_context(|| format!("Invalid IP address: {}", ip_str))?;
-        let tcp_port = *self.tcp_port.lock().unwrap();
+        let tcp_port = *self.tcp_port.lock().unwrap_or_else(|e| e.into_inner());
         let packet = NetworkPacket::udp_discovery(&self.host, tcp_port);
         let bytes = packet.serialize_line()?;
 
         let dest = SocketAddr::new(ip, UDP_PORT);
         log::info!("[udp] Sending directed UDP discovery probe to {}", dest);
-        let maybe_sock = self.udp_socket.lock().unwrap().clone();
+        let maybe_sock = self
+            .udp_socket
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
         if let Some(sock) = maybe_sock {
             sock.send_to(&bytes, dest).await?;
         }
@@ -184,7 +192,7 @@ impl KdeConnectDaemon {
     }
 
     fn is_already_connected(&self, device_id: &str, ip: IpAddr) -> bool {
-        let mut devices = self.devices.lock().unwrap();
+        let mut devices = self.devices.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(entry) = devices.get_mut(device_id) {
             if entry.view.reachable
                 && entry.sender.is_some()
@@ -250,7 +258,10 @@ impl KdeConnectDaemon {
 
     fn try_admit_discovery(&self, device_id: &str) -> bool {
         let now = current_millis();
-        let mut attempts = self.last_discovery_attempt_ms.lock().unwrap();
+        let mut attempts = self
+            .last_discovery_attempt_ms
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
 
         // Only recent attempts matter for the 1.5s per-device throttle. Keeping
         // the map bounded prevents random device IDs from growing it forever.
@@ -267,7 +278,12 @@ impl KdeConnectDaemon {
             }
         }
 
-        if !self.discovery_rate_limiter.lock().unwrap().try_consume() {
+        if !self
+            .discovery_rate_limiter
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .try_consume()
+        {
             log::debug!(
                 "[discovery] Global discovery rate limit reached; dropping attempt for {}",
                 device_id

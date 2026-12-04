@@ -77,6 +77,11 @@ pub struct KdeConnectDaemon {
     /// Per-device buffer of completed incoming files, flushed into one
     /// notification after the share gesture goes quiet.
     pub(crate) received_file_batches: Mutex<HashMap<String, share::ReceivedFileBatch>>,
+    /// Rejects re-triggering a run command that is already executing.
+    pub(crate) run_command_gate: run_commands::RunCommandGate,
+    /// Cover payloads keyed by content, on their own lock so the UI never
+    /// blocks on the device map to draw one image.
+    pub(crate) album_art_store: Mutex<AlbumArtStore>,
 }
 
 impl KdeConnectDaemon {
@@ -180,6 +185,8 @@ impl KdeConnectDaemon {
             app_settings: Mutex::new(app_settings),
             sftp_manager: SftpManager::new(),
             received_file_batches: Mutex::new(HashMap::new()),
+            run_command_gate: run_commands::RunCommandGate::new(),
+            album_art_store: Mutex::new(AlbumArtStore::default()),
         }))
     }
 

@@ -1,6 +1,6 @@
 use crate::kdeconnect::packet::current_secs;
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -52,7 +52,8 @@ pub struct NowPlayingInfo {
     pub can_go_previous: bool,
     pub can_seek: bool,
     pub album_art_url: Option<String>,
-    pub album_art_data: Option<String>,
+    /// Content key of the cover bytes held by `AlbumArtStore`; never the bytes.
+    pub album_art_key: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -223,6 +224,68 @@ pub struct ClipboardState {
     pub last_timestamp_ms: i64,
 }
 
+/// Upper bound for retained cover payloads. Album art arrives as base64 data
+/// URLs of at most 8 MiB payloads, so a per-device entry cap alone cannot bound
+/// the memory: the store keeps a byte budget instead.
+pub(crate) const MAX_ALBUM_ART_STORE_BYTES: usize = 48 * 1024 * 1024;
+
+/// Album-art payloads keyed by a content hash, deliberately kept out of the
+/// `devices` map: the UI fetches one cover at a time and must not wait behind a
+/// device-map clone, and `DeviceView` must never carry the bytes.
+#[derive(Default)]
+pub(crate) struct AlbumArtStore {
+    by_key: HashMap<String, Arc<str>>,
+    order: VecDeque<String>,
+    total_bytes: usize,
+}
+
+impl AlbumArtStore {
+    /// Stable key for a data URL: the first 16 bytes of its SHA-256 in hex.
+    /// Identical covers from different devices collapse onto one entry.
+    pub(crate) fn content_key(data_url: &str) -> String {
+        use sha2::{Digest, Sha256};
+        let digest = Sha256::digest(data_url.as_bytes());
+        digest
+            .iter()
+            .take(16)
+            .map(|byte| format!("{byte:02x}"))
+            .collect()
+    }
+
+    /// Returns the newly stored payload, or the existing one for this key.
+    pub(crate) fn insert(&mut self, key: String, data_url: String) -> Arc<str> {
+        self.insert_within(key, data_url, MAX_ALBUM_ART_STORE_BYTES)
+    }
+
+    pub(crate) fn get(&self, key: &str) -> Option<Arc<str>> {
+        self.by_key.get(key).map(Arc::clone)
+    }
+
+    fn insert_within(&mut self, key: String, data_url: String, budget: usize) -> Arc<str> {
+        if let Some(existing) = self.by_key.get(&key) {
+            return Arc::clone(existing);
+        }
+        let payload: Arc<str> = Arc::from(data_url);
+        self.total_bytes += payload.len();
+        self.by_key.insert(key.clone(), Arc::clone(&payload));
+        self.order.push_back(key);
+        self.trim(budget);
+        payload
+    }
+
+    fn trim(&mut self, budget: usize) {
+        // Keep the newest entry even when it alone exceeds the budget.
+        while self.total_bytes > budget && self.order.len() > 1 {
+            let Some(oldest) = self.order.pop_front() else {
+                break;
+            };
+            if let Some(dropped) = self.by_key.remove(&oldest) {
+                self.total_bytes = self.total_bytes.saturating_sub(dropped.len());
+            }
+        }
+    }
+}
+
 pub struct DeviceEntry {
     pub view: DeviceView,
     pub peer_cert_der: Option<Vec<u8>>,
@@ -232,17 +295,129 @@ pub struct DeviceEntry {
     pub mpris_players: HashMap<String, NowPlayingInfo>,
     pub mpris_player_order: Vec<String>,
     pub active_mpris_player: Option<String>,
+    /// Album-art URL -> content key, capped at `MAX_ALBUM_ART_CACHE_ENTRIES`.
     pub album_art_cache: HashMap<String, String>,
     /// Album-art URLs currently being fetched, with the time the request was sent.
     pub album_art_in_flight: HashMap<String, Instant>,
-    /// Lock-free copy of `view.pair_state == PairState::Paired` for the hot packet path.
+    /// Lock-free copy of `view.pair_state == PairState::Paired` for the hot packet
+    /// path. `view.pair_state` may only be written through `set_pair_state` so the
+    /// two never drift apart, and reconnects reuse this same `Arc`.
     pub paired: Arc<AtomicBool>,
 }
 
 impl DeviceEntry {
     pub(super) fn set_pair_state(&mut self, state: PairState) {
+        debug_assert_eq!(
+            self.paired.load(Ordering::Acquire),
+            self.view.pair_state == PairState::Paired,
+            "the lock-free paired flag must mirror view.pair_state"
+        );
         self.view.pair_state = state;
         self.paired
             .store(state == PairState::Paired, Ordering::Release);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn entry(pair_state: PairState) -> DeviceEntry {
+        DeviceEntry {
+            view: DeviceView {
+                device_id: "device".into(),
+                device_name: "device".into(),
+                device_type: "phone".into(),
+                protocol_version: 8,
+                address: "192.168.1.2".into(),
+                tcp_port: 1716,
+                reachable: true,
+                pair_state,
+                verification_key: None,
+                cert_fingerprint: None,
+                incoming_capabilities: Vec::new(),
+                outgoing_capabilities: Vec::new(),
+                last_seen_secs: 0,
+                battery_charge: None,
+                battery_charging: None,
+                cellular_network_type: None,
+                cellular_signal_strength: None,
+                sim_signals: Vec::new(),
+                now_playing: None,
+                sync_clipboard: true,
+                allow_presenter: true,
+                sync_notifications: true,
+                auto_copy_otp: true,
+                pause_media_on_calls: true,
+                save_location: "/Downloads".into(),
+                notifications: Vec::new(),
+                run_commands: Vec::new(),
+            },
+            peer_cert_der: None,
+            sender: None,
+            abort_tx: None,
+            connection_generation: 1,
+            mpris_players: HashMap::new(),
+            mpris_player_order: Vec::new(),
+            active_mpris_player: None,
+            album_art_cache: HashMap::new(),
+            album_art_in_flight: HashMap::new(),
+            paired: Arc::new(AtomicBool::new(pair_state == PairState::Paired)),
+        }
+    }
+
+    #[test]
+    fn pair_state_and_the_lock_free_flag_stay_in_step() {
+        let mut entry = entry(PairState::Paired);
+        assert!(entry.paired.load(Ordering::Acquire));
+
+        entry.set_pair_state(PairState::Requested);
+        assert_eq!(entry.view.pair_state, PairState::Requested);
+        assert!(!entry.paired.load(Ordering::Acquire));
+
+        entry.set_pair_state(PairState::Paired);
+        assert_eq!(entry.view.pair_state, PairState::Paired);
+        assert!(entry.paired.load(Ordering::Acquire));
+    }
+
+    #[test]
+    fn album_art_keys_are_content_addressed() {
+        let first = AlbumArtStore::content_key("data:image/png;base64,AAAA");
+        let same = AlbumArtStore::content_key("data:image/png;base64,AAAA");
+        let other = AlbumArtStore::content_key("data:image/png;base64,BBBB");
+        assert_eq!(first, same);
+        assert_ne!(first, other);
+        assert_eq!(first.len(), 32);
+        assert!(first.chars().all(|c| c.is_ascii_hexdigit()));
+    }
+
+    #[test]
+    fn identical_payloads_share_one_entry() {
+        let mut store = AlbumArtStore::default();
+        let first = store.insert("key".to_string(), "data:one".to_string());
+        let again = store.insert("key".to_string(), "data:one".to_string());
+        assert!(Arc::ptr_eq(&first, &again));
+        assert_eq!(store.total_bytes, "data:one".len());
+        assert!(Arc::ptr_eq(&store.get("key").unwrap(), &first));
+        assert!(store.get("missing").is_none());
+    }
+
+    #[test]
+    fn the_oldest_payload_is_evicted_to_stay_within_budget() {
+        let mut store = AlbumArtStore::default();
+        store.insert_within("old".to_string(), "0123456789".to_string(), 25);
+        store.insert_within("middle".to_string(), "0123456789".to_string(), 25);
+        store.insert_within("new".to_string(), "0123456789".to_string(), 25);
+        assert!(store.get("old").is_none());
+        assert!(store.get("middle").is_some());
+        assert!(store.get("new").is_some());
+        assert_eq!(store.total_bytes, 20);
+    }
+
+    #[test]
+    fn an_oversized_payload_is_kept_rather_than_dropped() {
+        let mut store = AlbumArtStore::default();
+        store.insert_within("only".to_string(), "x".repeat(64), 8);
+        assert!(store.get("only").is_some());
     }
 }
