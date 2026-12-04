@@ -1,9 +1,9 @@
 name: Package native macOS app
 
 on:
+  # Manual only: the self-hosted runner queue makes tag-triggered runs wait
+  # indefinitely, so releases are packaged locally with `cargo xtask package`.
   workflow_dispatch:
-  push:
-    tags: ["v*"]
 
 permissions:
   contents: write

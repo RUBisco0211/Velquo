@@ -41,8 +41,17 @@ cargo xtask package --target aarch64-apple-darwin
 It produces `Velquo.app` (ad-hoc signed and verified), `Velquo.app.zip`,
 `Velquo_<VERSION>_<ARCH>.dmg`, and the adjacent `.dmg.sha256` checksum file. The
 version comes from the root `Cargo.toml` and must be numeric; the packaging task
-does not tag, push or publish. Publish the artifacts yourself with `gh release
-create`, or let the workflow below do it.
+does not tag, push or publish. Publish them with `gh release create`, then push
+the matching tag:
+
+```sh
+git tag v2.0.1
+git push origin v2.0.1
+gh release create v2.0.1 --verify-tag --generate-notes \
+  target/release/bundle/Velquo.app.zip \
+  target/release/bundle/dmg/Velquo_2.0.1_aarch64.dmg \
+  target/release/bundle/dmg/Velquo_2.0.1_aarch64.dmg.sha256
+```
 
 The packaging steps live in `xtask/src/main.rs` and the `cargo xtask` alias in
 `.cargo/config.toml`; the workflow calls the same task so both paths cannot
@@ -50,27 +59,21 @@ drift.
 
 ## Package with GitHub Actions
 
-Commit the version change, then push a matching tag:
-
-```sh
-git tag v2.0.1
-git push origin v2.0.1
-```
-
-`.github/workflows/package.yml` calls `cargo xtask package` on
-`aarch64-apple-darwin`, verifies that the tag matches `Cargo.toml`, and produces:
+`.github/workflows/package.yml` is manual (`workflow_dispatch`) only: tag-triggered
+runs wait on the runner queue instead of starting, so releases are packaged
+locally. A manual run calls `cargo xtask package` on `aarch64-apple-darwin`,
+verifies that the tag matches `Cargo.toml`, and produces:
 
 - `Velquo.app` (ad-hoc signed and verified)
 - `Velquo.app.zip`
 - `Velquo_<VERSION>_aarch64.dmg`
 - The adjacent `.dmg.sha256` checksum file
 
-The workflow uploads the ZIP, DMG, and checksum as build artifacts and, for a
-`v*` tag, publishes a GitHub release with generated notes. A manual
-`workflow_dispatch` run performs the same build and uploads artifacts without
-creating a release. Tags containing a hyphen, such as `v2.0.1-beta.1`, are marked
-as prereleases; their bundle metadata uses the numeric `2.0.1` version while the
-release tag retains the prerelease suffix.
+A manual run uploads the ZIP, DMG, and checksum as build artifacts; pick a tag
+as the ref to also publish a GitHub release from the run. Tags containing a
+hyphen, such as `v2.0.1-beta.1`, are marked as prereleases when released from a
+tag; their bundle metadata uses the numeric `2.0.1` version while the release
+tag retains the prerelease suffix.
 
 The app's update check reads this fork's latest stable GitHub release. Keep tags
 aligned with the package version, for example `v2.0.1` for version `2.0.1`.
