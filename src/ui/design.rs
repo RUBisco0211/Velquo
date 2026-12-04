@@ -44,17 +44,22 @@ pub fn status_section(content: impl IntoElement, cx: &App) -> Div {
 /// Text buttons, inputs and Select triggers share the Kit's medium control size.
 pub const CONTROL_SIZE: ControlSize = ControlSize::Medium;
 
-pub fn brand_mark() -> impl IntoElement {
+/// The embedded application mark, at the size of a Kit icon tile.
+/// Only the About section shows it; the sidebar heading is text only.
+pub fn brand_tile(cx: &App) -> Div {
     static MARK: std::sync::LazyLock<std::sync::Arc<Image>> = std::sync::LazyLock::new(|| {
         std::sync::Arc::new(Image::from_bytes(
             ImageFormat::Png,
             include_bytes!("../../assets/icons/64x64.png").to_vec(),
         ))
     });
-    img(MARK.clone())
-        .size_8()
+    h_flex()
+        .size_10()
+        .justify_center()
         .flex_shrink_0()
-        .object_fit(ObjectFit::Contain)
+        .rounded(cx.theme().radius_tokens().lg)
+        .overflow_hidden()
+        .child(img(MARK.clone()).size_10().object_fit(ObjectFit::Contain))
 }
 
 pub(crate) fn apply_accent(cx: &mut App) {

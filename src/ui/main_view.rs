@@ -852,7 +852,6 @@ impl MainView {
                     .pb_5()
                     .gap(design::space::GROUP)
                     .flex_shrink_0()
-                    .child(design::brand_mark())
                     .child(
                         v_flex()
                             .min_w_0()
@@ -1845,7 +1844,7 @@ impl MainView {
                     .child(
                         h_flex()
                             .gap(design::space::GROUP)
-                            .child(design::icon_tile(AppIcon::PanelsTopLeft, cx))
+                            .child(design::brand_tile(cx))
                             .child(
                                 v_flex()
                                     .gap(design::space::TIGHT)
