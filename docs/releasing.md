@@ -14,7 +14,7 @@ The helper does not build, sign, tag, push or publish anything. Review its
 
 ```sh
 cargo fmt --all -- --check
-cargo clippy --locked --all-targets -- -D warnings
+cargo clippy --locked --workspace --all-targets -- -D warnings
 cargo test --locked
 cargo run --locked -- --check-assets
 plutil -lint packaging/macos/Info.plist
@@ -25,6 +25,29 @@ the native smoke example described in [architecture.md](architecture.md) for
 appearance/vibrancy changes. Check device workflows and launch-on-startup from
 the packaged application before a release.
 
+## Package locally
+
+`cargo xtask package` performs the same steps as the CI workflow and writes the
+same layout under `target/release/bundle` (or `target/<triple>/release/bundle`
+when `CARGO_BUILD_TARGET` is set):
+
+```sh
+cargo xtask package                      # build, bundle, sign, zip, dmg, sha256
+cargo xtask package --skip-build         # package the existing release binary
+cargo xtask package --build-number 42    # default: git commit count
+cargo xtask package --target aarch64-apple-darwin
+```
+
+It produces `Velquo.app` (ad-hoc signed and verified), `Velquo.app.zip`,
+`Velquo_<VERSION>_<ARCH>.dmg`, and the adjacent `.dmg.sha256` checksum file. The
+version comes from the root `Cargo.toml` and must be numeric; the packaging task
+does not tag, push or publish. Publish the artifacts yourself with `gh release
+create`, or let the workflow below do it.
+
+The packaging steps live in `xtask/src/main.rs` and the `cargo xtask` alias in
+`.cargo/config.toml`; the workflow calls the same task so both paths cannot
+drift.
+
 ## Package with GitHub Actions
 
 Commit the version change, then push a matching tag:
@@ -34,8 +57,8 @@ git tag v2.0.1
 git push origin v2.0.1
 ```
 
-`.github/workflows/package.yml` builds `aarch64-apple-darwin`, verifies that the
-tag matches `Cargo.toml`, and produces:
+`.github/workflows/package.yml` calls `cargo xtask package` on
+`aarch64-apple-darwin`, verifies that the tag matches `Cargo.toml`, and produces:
 
 - `Velquo.app` (ad-hoc signed and verified)
 - `Velquo.app.zip`

@@ -41,7 +41,11 @@ Use Apple Silicon macOS with Xcode command-line tools:
 ```sh
 cargo run --locked -- --show
 cargo build --locked --release
+cargo xtask package
 ```
+
+The last command assembles, signs and packages `Velquo.app`, the ZIP and the DMG
+under `target/release/bundle`; see [release packaging](docs/releasing.md).
 
 Omit `--show` for a tray-only launch. Closing windows keeps the tray and device
 services running; quit from the tray to stop the process.
@@ -50,7 +54,7 @@ services running; quit from the tray to stop the process.
 
 ```sh
 cargo fmt --all -- --check
-cargo clippy --locked --all-targets -- -D warnings
+cargo clippy --locked --workspace --all-targets -- -D warnings
 cargo test --locked
 cargo run --locked -- --check-assets
 ```

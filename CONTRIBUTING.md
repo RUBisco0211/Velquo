@@ -1,6 +1,6 @@
 # Contributing to Velquo
 
-**Velquo** is a native macOS client for [KDE Connect](https://kdeconnect.kde.org/), built with Rust and GPUI Kit. This fork maintains the protocol services and the native interface in one Cargo package.
+**Velquo** is a native macOS client for [KDE Connect](https://kdeconnect.kde.org/), built with Rust and GPUI Kit. This fork maintains the protocol services and the native interface in one Cargo package, with repository tasks in the `xtask` crate.
 
 Thanks for taking the time to contribute! This document covers the conventions this project enforces on every commit and pull request. Please read it before opening a PR.
 
@@ -9,18 +9,20 @@ Thanks for taking the time to contribute! This document covers the conventions t
 ## 🛠️ Getting Started
 
 Use Apple Silicon macOS, Xcode with its macOS/Metal tools, and Rust 1.100+. Cargo
-builds the complete application; packaging runs in GitHub Actions.
+builds the complete application; `cargo xtask package` assembles, signs and
+packages the app, ZIP and DMG locally (CI runs the same task).
 
 ```bash
 cargo run --locked -- --show
 cargo build --locked --release
+cargo xtask package
 ```
 
 Before opening a pull request, make sure these pass locally:
 
 ```bash
 cargo fmt --all -- --check
-cargo clippy --locked --all-targets -- -D warnings
+cargo clippy --locked --workspace --all-targets -- -D warnings
 cargo test --locked
 cargo run --locked -- --check-assets
 ```

@@ -36,47 +36,8 @@ jobs:
           fi
           echo "value=$version" >> "$GITHUB_OUTPUT"
 
-      - name: Build release binary
-        run: cargo build --locked --release --target "$CARGO_BUILD_TARGET"
-
-      - name: Package app, DMG and ZIP
-        env:
-          VERSION: ${{ steps.version.outputs.value }}
-          BUILD_NUMBER: ${{ github.run_number }}
-        run: |
-          set -euo pipefail
-          artifact="target/${CARGO_BUILD_TARGET}/release"
-          bundle="$artifact/bundle/macos/Velquo.app"
-          mkdir -p "$bundle/Contents/MacOS" "$bundle/Contents/Resources"
-          cp "$artifact/Velquo" "$bundle/Contents/MacOS/Velquo"
-          cp assets/icons/icon.icns "$bundle/Contents/Resources/icon.icns"
-          cp LICENSE.md "$bundle/Contents/Resources/LICENSE.md"
-          cp packaging/macos/Info.plist "$bundle/Contents/Info.plist"
-          bundle_version="${VERSION%%-*}"
-          bundle_version="${bundle_version%%+*}"
-          if [[ ! "$bundle_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "Package version $VERSION does not map to a numeric bundle version" >&2
-            exit 1
-          fi
-          /usr/libexec/PlistBuddy -c 'Add :CFBundleExecutable string Velquo' "$bundle/Contents/Info.plist"
-          /usr/libexec/PlistBuddy -c 'Add :CFBundleIconFile string icon.icns' "$bundle/Contents/Info.plist"
-          /usr/libexec/PlistBuddy -c "Add :CFBundleShortVersionString string $bundle_version" "$bundle/Contents/Info.plist"
-          /usr/libexec/PlistBuddy -c "Add :CFBundleVersion string $BUILD_NUMBER" "$bundle/Contents/Info.plist"
-          /usr/libexec/PlistBuddy -c 'Add :LSMinimumSystemVersion string 12.0' "$bundle/Contents/Info.plist"
-          codesign --force --deep --sign - "$bundle"
-          codesign --verify --deep --strict --verbose=2 "$bundle"
-
-          mkdir -p "$artifact/bundle/dmg"
-          ditto -c -k --sequesterRsrc --keepParent "$bundle" "$artifact/bundle/Velquo.app.zip"
-          staging="$(mktemp -d "${RUNNER_TEMP}/velquo-dmg.XXXXXX")"
-          trap 'rm -rf "$staging"' EXIT
-          ditto "$bundle" "$staging/Velquo.app"
-          ln -s /Applications "$staging/Applications"
-          dmg="$artifact/bundle/dmg/Velquo_${VERSION}_aarch64.dmg"
-          hdiutil create -volname Velquo -srcfolder "$staging" -ov -format UDZO "$dmg"
-          dmg_name="$(basename "$dmg")"
-          (cd "$(dirname "$dmg")" && shasum -a 256 "$dmg_name" > "$dmg_name.sha256")
-          echo "Packaged $VERSION (build $BUILD_NUMBER): $dmg"
+      - name: Build and package app, DMG and ZIP
+        run: cargo xtask package --build-number "${{ github.run_number }}"
 
       - uses: actions/upload-artifact@v4
         with:
