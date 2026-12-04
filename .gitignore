@@ -12,3 +12,6 @@
 *~
 .idea/
 .vscode/
+
+# Agent task scratch space
+.pi/
