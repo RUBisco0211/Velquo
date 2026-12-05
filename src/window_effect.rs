@@ -1,13 +1,13 @@
 //! Native window effects live outside the GPUI content/Metal rendering view.
 use anyhow::{anyhow, ensure, Result};
-use gpui_kit::{App, Styled, Window};
+use gpui_kit::{App, Pixels, Size, Styled, Window};
 use objc2::ClassType as _;
 use objc2::MainThreadOnly as _;
 use objc2_app_kit::{
     NSAutoresizingMaskOptions, NSView, NSVisualEffectBlendingMode, NSVisualEffectMaterial,
     NSVisualEffectState, NSVisualEffectView, NSWindowOrderingMode,
 };
-use objc2_foundation::NSObjectProtocol as _;
+use objc2_foundation::{NSObjectProtocol as _, NSSize};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 pub fn install_sidebar_vibrancy(window: &mut Window, cx: &mut App) -> Result<()> {
@@ -101,6 +101,26 @@ pub fn restore_window(window: &Window) -> Result<()> {
     if native.isMiniaturized() {
         native.deminiaturize(None);
     }
+    Ok(())
+}
+
+/// Caps how far the user can drag the window open. Every page is composed for a
+/// compact window, so stretching it across a display is never wanted.
+pub fn limit_window_max_size(window: &Window, max: Size<Pixels>) -> Result<()> {
+    let _mtm = objc2::MainThreadMarker::new()
+        .ok_or_else(|| anyhow!("Window sizing requires the main thread"))?;
+    let handle = HasWindowHandle::window_handle(window)?;
+    let RawWindowHandle::AppKit(handle) = handle.as_raw() else {
+        return Err(anyhow!("Expected an AppKit window"));
+    };
+    let view = unsafe { handle.ns_view.cast::<NSView>().as_ref() };
+    let native = view
+        .window()
+        .ok_or_else(|| anyhow!("Missing native window"))?;
+    native.setContentMaxSize(NSSize::new(
+        f64::from(max.width.as_f32()),
+        f64::from(max.height.as_f32()),
+    ));
     Ok(())
 }
 

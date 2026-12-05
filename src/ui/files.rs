@@ -692,21 +692,15 @@ impl Render for FileBrowser {
                     .child(tr_with("files.connecting", &[("device", &self.name)])),
             );
         } else if self.directory.error.is_some() && self.directory.data.is_some() {
-            footer = footer
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .text_right()
-                        .truncate()
-                        .child(tr("files.loadFailed")),
-                )
-                .child(
-                    toolbar_button("retry-status", AppIcon::RefreshCw, tr("common.retry"))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.load(this.directory.requested_path.clone(), cx)
-                        })),
-                );
+            // The reason already arrived as a toast; the footer only keeps the
+            // retry affordance instead of repeating the error in place.
+            footer = footer.child(div().flex_1()).child(
+                toolbar_button("retry-status", AppIcon::RefreshCw, tr("common.retry")).on_click(
+                    cx.listener(|this, _, _, cx| {
+                        this.load(this.directory.requested_path.clone(), cx)
+                    }),
+                ),
+            );
         } else if !self.pending.is_empty() {
             let downloading = self
                 .pending
@@ -737,15 +731,31 @@ impl Render for FileBrowser {
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
             .text_sm()
-            .child(toolbar)
-            .child(div().px_3().pb_2().flex_shrink_0().child(self.path_bar(cx)))
-            .child(columns)
+            // The whole window shares one flat surface: the transparent title
+            // band only removes the stock titlebar, it never shows a material.
             .child(
-                list.overflow_y_scroll()
-                    .track_scroll(&self.scroll)
-                    .vertical_scrollbar(&self.scroll),
+                v_flex()
+                    .w_full()
+                    .flex_shrink_0()
+                    // Transparent macOS titlebars overlay the content's top edge.
+                    .pt(px(32.))
+                    .child(toolbar)
+                    .child(div().px_3().pb_2().flex_shrink_0().child(self.path_bar(cx))),
             )
-            .child(footer)
+            .child(
+                v_flex()
+                    .w_full()
+                    .flex_1()
+                    .min_w_0()
+                    .min_h_0()
+                    .child(columns)
+                    .child(
+                        list.overflow_y_scroll()
+                            .track_scroll(&self.scroll)
+                            .vertical_scrollbar(&self.scroll),
+                    )
+                    .child(footer),
+            )
     }
 }
 

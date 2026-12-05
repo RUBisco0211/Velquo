@@ -209,7 +209,6 @@ impl Desktop {
             WindowOptions {
                 window_bounds: Some(WindowBounds::centered(None, size(px(860.), px(560.)), cx)),
                 window_min_size: Some(size(px(760.), px(500.))),
-                is_resizable: false,
                 window_background: WindowBackgroundAppearance::Transparent,
                 titlebar: Some(TitlebarOptions {
                     title: Some("Velquo".into()),
@@ -227,6 +226,13 @@ impl Desktop {
                     match crate::window_effect::install_sidebar_vibrancy(window, cx) {
                         Ok(()) => (),
                         Err(error) => log::warn!("[gpui] Sidebar vibrancy unavailable: {error}"),
+                    }
+                    match crate::window_effect::limit_window_max_size(
+                        window,
+                        size(px(1120.), px(760.)),
+                    ) {
+                        Ok(()) => (),
+                        Err(error) => log::warn!("[gpui] Could not cap the window size: {error}"),
                     }
                 });
                 let weak = view.downgrade();
@@ -378,8 +384,10 @@ impl Desktop {
                             cx,
                         )),
                         window_min_size: Some(size(px(560.), px(360.))),
+                        window_background: WindowBackgroundAppearance::Transparent,
                         titlebar: Some(TitlebarOptions {
                             title: Some(title.into()),
+                            appears_transparent: true,
                             ..Default::default()
                         }),
                         ..Default::default()
@@ -387,6 +395,17 @@ impl Desktop {
                     cx,
                     |window, cx| cx.new(|cx| FileBrowser::new(daemon, id, name, window, cx)),
                 ) {
+                    let _ = handle.update(cx, |_, window, _| {
+                        match crate::window_effect::limit_window_max_size(
+                            window,
+                            size(px(1120.), px(820.)),
+                        ) {
+                            Ok(()) => (),
+                            Err(error) => {
+                                log::warn!("[gpui] Could not cap the file window size: {error}")
+                            }
+                        }
+                    });
                     self.files.insert(label, handle);
                 }
                 cx.activate(true);
