@@ -228,6 +228,9 @@
         "notification": {
             "dismiss": "닫기",
             "open": "열기",
+            "reply": "답장",
+            "replySend": "보내기",
+            "replyPlaceholder": "답장을 입력하세요",
             "fileReceived": {
                 "title": "{{device}}에서 파일을 받았습니다"
             },
@@ -235,6 +238,11 @@
                 "title": "{{device}}에서 {{count}}개 파일을 받았습니다",
                 "body": "‘열기’를 클릭하면 저장 위치를 표시합니다."
             }
+        },
+        "call": {
+            "incoming": "수신 전화",
+            "missed": "부재중 전화",
+            "mute": "무음"
         }
     },
     "homebrew": {

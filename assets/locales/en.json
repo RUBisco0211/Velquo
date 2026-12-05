@@ -230,6 +230,9 @@
         "notification": {
             "dismiss": "Dismiss",
             "open": "Open",
+            "reply": "Reply",
+            "replySend": "Send",
+            "replyPlaceholder": "Type a reply",
             "fileReceived": {
                 "title": "File received from {{device}}"
             },
@@ -237,6 +240,11 @@
                 "title": "Received {{count}} files from {{device}}",
                 "body": "Click open to locate them."
             }
+        },
+        "call": {
+            "incoming": "Incoming call",
+            "missed": "Missed call",
+            "mute": "Silence"
         }
     },
     "homebrew": {

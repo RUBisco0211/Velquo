@@ -228,6 +228,9 @@
         "notification": {
             "dismiss": "閉じる",
             "open": "開く",
+            "reply": "返信",
+            "replySend": "送信",
+            "replyPlaceholder": "返信を入力",
             "fileReceived": {
                 "title": "{{device}}からファイルを受信しました"
             },
@@ -235,6 +238,11 @@
                 "title": "{{device}}から{{count}}件のファイルを受信しました",
                 "body": "「開く」をクリックすると保存先を表示します。"
             }
+        },
+        "call": {
+            "incoming": "着信",
+            "missed": "不在着信",
+            "mute": "消音"
         }
     },
     "homebrew": {

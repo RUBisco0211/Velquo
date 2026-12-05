@@ -234,6 +234,9 @@
         "notification": {
             "dismiss": "Закрыть",
             "open": "Открыть",
+            "reply": "Ответить",
+            "replySend": "Отправить",
+            "replyPlaceholder": "Введите ответ",
             "fileReceived": {
                 "title": "Получен файл от {{device}}"
             },
@@ -244,6 +247,11 @@
                 "title_other": "Получено {{count}} файла от {{device}}",
                 "body": "Нажмите «Открыть», чтобы показать их."
             }
+        },
+        "call": {
+            "incoming": "Входящий звонок",
+            "missed": "Пропущенный звонок",
+            "mute": "Без звука"
         }
     },
     "homebrew": {

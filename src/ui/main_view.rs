@@ -23,12 +23,16 @@ use gpui_kit::{
     *,
 };
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     future::Future,
     path::{Path, PathBuf},
     sync::Arc,
     time::Duration,
 };
+
+/// Messaging-style phone notifications carry the whole conversation; one card
+/// shows only the newest lines so it stays a notification rather than a chat log.
+const MAX_RENDERED_MESSAGES: usize = 3;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Route {
@@ -195,6 +199,13 @@ pub struct MainView {
     /// the content key actually changes.
     artwork_key: Option<String>,
     artwork: Option<artwork::MediaArtwork>,
+    /// Decoded phone app icons for the notifications currently listed, keyed by
+    /// `<device id>:<payload hash>`. Decoding is cached so redrawing the list
+    /// never decodes the same PNG twice.
+    notification_icons: HashMap<String, Arc<RenderImage>>,
+    /// Icon keys the cache currently covers, so the per-frame check is a cheap
+    /// vector comparison instead of a decode pass.
+    notification_icon_keys: Vec<String>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -291,6 +302,9 @@ impl MainView {
                     cx.drop_image(image.cover, None);
                     cx.drop_image(image.backdrop, None);
                 }
+                for (_, image) in this.notification_icons.drain() {
+                    cx.drop_image(image, None);
+                }
             }),
             cx.observe_window_activation(window, |this, window, cx| {
                 this.bridge.set_focused(window.is_window_active());
@@ -360,6 +374,8 @@ impl MainView {
             reset_inputs: false,
             artwork_key: None,
             artwork: None,
+            notification_icons: HashMap::new(),
+            notification_icon_keys: Vec::new(),
             _subscriptions: subscriptions,
         };
         // A weak task dies with the window; no hidden views or polling service survive it.
@@ -478,6 +494,79 @@ impl MainView {
             cx.drop_image(previous.backdrop, Some(window));
         }
         self.artwork = next;
+    }
+
+    /// Keeps the decoded app icons in step with the notifications currently
+    /// listed. Only the selected device's icons are kept, so switching devices
+    /// releases the previous set instead of growing the cache.
+    fn update_notification_icons(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(device) = self.selected() else {
+            self.notification_icon_keys.clear();
+            for (_, image) in self.notification_icons.drain() {
+                cx.drop_image(image, Some(window));
+            }
+            return;
+        };
+
+        let device_id = device.device_id.clone();
+
+        // Compare against the cached keys without allocating, because this runs
+        // on every frame.
+        let up_to_date = device
+            .notifications
+            .iter()
+            .filter_map(|notification| notification.icon_key.as_deref())
+            .count()
+            == self.notification_icon_keys.len()
+            && device
+                .notifications
+                .iter()
+                .filter_map(|notification| notification.icon_key.as_deref())
+                .zip(self.notification_icon_keys.iter())
+                .all(|(hash, key)| {
+                    key.strip_prefix(device_id.as_str())
+                        .and_then(|rest| rest.strip_prefix(':'))
+                        == Some(hash)
+                });
+        if up_to_date {
+            return;
+        }
+
+        let needed: Vec<(String, String)> = device
+            .notifications
+            .iter()
+            .filter_map(|notification| {
+                notification
+                    .icon_key
+                    .as_ref()
+                    .map(|hash| (format!("{device_id}:{hash}"), hash.clone()))
+            })
+            .collect();
+
+        let stale: Vec<String> = self
+            .notification_icons
+            .keys()
+            .filter(|key| !needed.iter().any(|(needed, _)| needed == *key))
+            .cloned()
+            .collect();
+        for key in stale {
+            if let Some(image) = self.notification_icons.remove(&key) {
+                cx.drop_image(image, Some(window));
+            }
+        }
+
+        for (key, hash) in &needed {
+            if self.notification_icons.contains_key(key) {
+                continue;
+            }
+            let Some(data) = self.daemon.get_notification_icon(&device_id, hash) else {
+                continue;
+            };
+            if let Some(image) = artwork::decode_notification_icon(&data) {
+                self.notification_icons.insert(key.clone(), image);
+            }
+        }
+        self.notification_icon_keys = needed.into_iter().map(|(key, _)| key).collect();
     }
 
     fn finish(&mut self, result: anyhow::Result<()>, cx: &mut Context<Self>) {
@@ -1619,11 +1708,27 @@ impl MainView {
                         .child(design::heading(stamp.label.clone(), cx)),
                 );
             }
-            let body = if notification.text.is_empty() {
+            // Conversation cards already list the newest messages, and the phone
+            // repeats the last one in `text` for compatibility, so the body would
+            // otherwise duplicate the final line.
+            let body: &str = if !notification.conversation.is_empty() {
+                ""
+            } else if notification.text.is_empty() {
                 &notification.ticker
             } else {
                 &notification.text
             };
+            let meta = match notification.group_name.as_deref() {
+                Some(group) if !group.is_empty() => {
+                    format!("{} · {}", notification.app_name, group)
+                }
+                _ => notification.app_name.clone(),
+            };
+            let app_icon = notification.icon_key.as_ref().and_then(|hash| {
+                self.notification_icons
+                    .get(&format!("{}:{}", device.device_id, hash))
+                    .cloned()
+            });
             let mut row = design::panel(cx)
                 .gap(design::space::RELATED)
                 .child(
@@ -1632,6 +1737,13 @@ impl MainView {
                         .h_6()
                         .gap(design::space::RELATED)
                         .justify_between()
+                        .children(app_icon.map(|icon| {
+                            img(icon)
+                                .size_4()
+                                .flex_none()
+                                .rounded(cx.theme().radius_tokens().sm)
+                                .object_fit(ObjectFit::Contain)
+                        }))
                         .child(
                             div()
                                 .text_xs()
@@ -1639,7 +1751,7 @@ impl MainView {
                                 .min_w_0()
                                 .flex_1()
                                 .truncate()
-                                .child(notification.app_name.clone()),
+                                .child(meta.clone()),
                         )
                         .children(notification.is_clearable.then(|| {
                             design::icon_button(
@@ -1665,7 +1777,28 @@ impl MainView {
                     )
                 })
                 .when(!body.trim().is_empty(), |row| {
-                    row.child(div().min_w_0().text_sm().child(body.clone()))
+                    row.child(div().min_w_0().text_sm().child(body.to_string()))
+                })
+                .when(!notification.conversation.is_empty(), |row| {
+                    // The phone sends the full MessagingStyle history; showing
+                    // the last few lines is what the phone's own notification
+                    // does and avoids turning one card into a chat log.
+                    let skip = notification
+                        .conversation
+                        .len()
+                        .saturating_sub(MAX_RENDERED_MESSAGES);
+                    row.children(notification.conversation.iter().skip(skip).map(|message| {
+                        let line = if message.sender.trim().is_empty() {
+                            message.content.clone()
+                        } else {
+                            format!("{}: {}", message.sender, message.content)
+                        };
+                        div()
+                            .min_w_0()
+                            .text_xs()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(line)
+                    }))
                 });
             if let Some(code) = &notification.otp_code {
                 row = row.child(
@@ -2020,6 +2153,7 @@ impl MainView {
 impl Render for MainView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.update_artwork(window, cx);
+        self.update_notification_icons(window, cx);
         if self.reset_inputs {
             self.reset_inputs = false;
             for input in [&self.url, &self.command_name, &self.command] {

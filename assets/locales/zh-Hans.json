@@ -228,6 +228,9 @@
         "notification": {
             "dismiss": "忽略",
             "open": "打开",
+            "reply": "回复",
+            "replySend": "发送",
+            "replyPlaceholder": "输入回复",
             "fileReceived": {
                 "title": "已收到来自 {{device}} 的文件"
             },
@@ -235,6 +238,11 @@
                 "title": "已收到来自 {{device}} 的 {{count}} 个文件",
                 "body": "点击“打开”即可找到它们。"
             }
+        },
+        "call": {
+            "incoming": "来电",
+            "missed": "未接来电",
+            "mute": "静音"
         }
     },
     "homebrew": {

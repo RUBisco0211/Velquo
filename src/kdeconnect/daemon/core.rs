@@ -82,6 +82,10 @@ pub struct KdeConnectDaemon {
     /// Cover payloads keyed by content, on their own lock so the UI never
     /// blocks on the device map to draw one image.
     pub(crate) album_art_store: Mutex<AlbumArtStore>,
+    /// Phone app icons keyed by `<device id>:<payload hash>`. Same bounded store
+    /// as album art, but keyed by the hash the phone advertises so a later
+    /// notification that omits the payload still resolves its icon.
+    pub(crate) notification_icon_store: Mutex<NotificationIconStore>,
 }
 
 impl KdeConnectDaemon {
@@ -188,6 +192,7 @@ impl KdeConnectDaemon {
             received_file_batches: Mutex::new(HashMap::new()),
             run_command_gate: run_commands::RunCommandGate::new(),
             album_art_store: Mutex::new(AlbumArtStore::default()),
+            notification_icon_store: Mutex::new(NotificationIconStore::default()),
         }))
     }
 
@@ -215,6 +220,98 @@ impl KdeConnectDaemon {
                 notification_id,
                 dismissable,
             );
+        }
+    }
+
+    /// Mirrors a phone notification together with the remote actions the phone
+    /// offered and, for repliable chat notifications, an inline reply field.
+    pub fn show_macos_phone_notification(
+        title: &str,
+        body: &str,
+        device_id: &str,
+        notification_id: &str,
+        actions: &[String],
+        request_reply_id: Option<&str>,
+    ) {
+        #[cfg(target_os = "macos")]
+        {
+            crate::macos_notify::show_phone_notification(
+                title,
+                body,
+                device_id,
+                notification_id,
+                actions,
+                request_reply_id,
+            );
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = (title, body, device_id, notification_id, actions);
+            let _ = request_reply_id;
+        }
+    }
+
+    /// Shows (or replaces) the incoming-call notification for a device. It
+    /// carries a single action that silences the phone's ringtone; answering or
+    /// rejecting a call is not part of the protocol.
+    #[allow(clippy::too_many_arguments)]
+    pub fn notify_incoming_call(
+        device_id: &str,
+        device_name: &str,
+        contact: Option<&str>,
+        number: Option<&str>,
+        thumbnail: Option<&str>,
+    ) {
+        #[cfg(target_os = "macos")]
+        {
+            crate::macos_notify::show_incoming_call(
+                device_id,
+                device_name,
+                contact,
+                number,
+                thumbnail,
+            );
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = (device_id, device_name, contact, number, thumbnail);
+        }
+    }
+
+    /// Removes the incoming-call notification once the call is answered, rejected
+    /// or turned into a missed call.
+    pub fn clear_incoming_call(device_id: &str) {
+        #[cfg(target_os = "macos")]
+        {
+            crate::macos_notify::remove_incoming_call(device_id);
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = device_id;
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn notify_missed_call(
+        device_id: &str,
+        device_name: &str,
+        contact: Option<&str>,
+        number: Option<&str>,
+        thumbnail: Option<&str>,
+    ) {
+        #[cfg(target_os = "macos")]
+        {
+            crate::macos_notify::show_missed_call(
+                device_id,
+                device_name,
+                contact,
+                number,
+                thumbnail,
+            );
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = (device_id, device_name, contact, number, thumbnail);
         }
     }
 

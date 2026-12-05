@@ -8,11 +8,29 @@ pub(super) struct MediaArtwork {
 }
 
 pub(super) fn decode(source: &str) -> Option<MediaArtwork> {
+    let bytes = decode_data_url(source)?;
+    let cover = read_bounded_image(&bytes, 128)?;
+    let backdrop = make_backdrop(&cover);
+    Some(MediaArtwork {
+        cover: render_image(cover),
+        backdrop: render_image(backdrop),
+    })
+}
+
+/// Decodes the small app icon a phone attaches to a notification. Bounded the
+/// same way as covers so a hostile peer cannot make the UI decode a huge image.
+pub(super) fn decode_notification_icon(source: &str) -> Option<Arc<RenderImage>> {
+    let bytes = decode_data_url(source)?;
+    Some(render_image(read_bounded_image(&bytes, 64)?))
+}
+
+fn decode_data_url(source: &str) -> Option<Vec<u8>> {
     use base64::Engine as _;
     let (_, data) = source.split_once(',')?;
-    let bytes = base64::engine::general_purpose::STANDARD
-        .decode(data)
-        .ok()?;
+    base64::engine::general_purpose::STANDARD.decode(data).ok()
+}
+
+fn read_bounded_image(bytes: &[u8], box_size: u32) -> Option<image::RgbaImage> {
     let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes))
         .with_guessed_format()
         .ok()?;
@@ -21,12 +39,13 @@ pub(super) fn decode(source: &str) -> Option<MediaArtwork> {
     limits.max_image_height = Some(4096);
     limits.max_alloc = Some(32 * 1024 * 1024);
     reader.limits(limits);
-    let cover = reader.decode().ok()?.thumbnail(128, 128).into_rgba8();
-    let backdrop = make_backdrop(&cover);
-    Some(MediaArtwork {
-        cover: render_image(cover),
-        backdrop: render_image(backdrop),
-    })
+    Some(
+        reader
+            .decode()
+            .ok()?
+            .thumbnail(box_size, box_size)
+            .into_rgba8(),
+    )
 }
 
 fn make_backdrop(cover: &image::RgbaImage) -> image::RgbaImage {

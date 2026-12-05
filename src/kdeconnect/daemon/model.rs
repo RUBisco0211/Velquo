@@ -64,6 +64,16 @@ pub struct SimSignalInfo {
     pub signal_strength: i32,
 }
 
+/// One message of a phone conversation notification. The phone sends the
+/// current MessagingStyle history so the desktop can show more than the last
+/// line, exactly like the phone's own notification does.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ConversationMessage {
+    pub sender: String,
+    pub content: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PhoneNotification {
@@ -75,6 +85,22 @@ pub struct PhoneNotification {
     pub is_clearable: bool,
     pub timestamp_ms: i64,
     pub otp_code: Option<String>,
+    /// Titles of the actions the phone exposes for this notification, in the
+    /// order it sent them. Empty when the app offers no remote action.
+    #[serde(default)]
+    pub actions: Vec<String>,
+    /// Identifier the phone expects back in `kdeconnect.notification.reply`.
+    #[serde(default)]
+    pub request_reply_id: Option<String>,
+    /// Group title for group conversations, mirroring the phone's own heading.
+    #[serde(default)]
+    pub group_name: Option<String>,
+    #[serde(default)]
+    pub conversation: Vec<ConversationMessage>,
+    /// Content key of the decoded app icon in the notification icon store;
+    /// `DeviceView` never carries image bytes.
+    #[serde(default)]
+    pub icon_key: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -293,6 +319,71 @@ impl AlbumArtStore {
     }
 }
 
+pub(crate) const MAX_NOTIFICATION_ICON_STORE_BYTES: usize = 4 * 1024 * 1024;
+
+/// Phone app icons, keyed by `<device id>:<payload hash>`.
+///
+/// The phone sends icon bytes once and then only the `payloadHash`, so entries
+/// must be addressable by the hash it advertises rather than by a content hash
+/// of the bytes. Kept out of `devices` for the same reason as album art: the UI
+/// must not wait behind a device-map clone to draw one 20 pt image.
+#[derive(Default)]
+pub(crate) struct NotificationIconStore {
+    by_key: HashMap<String, Arc<str>>,
+    order: VecDeque<String>,
+    total_bytes: usize,
+}
+
+impl NotificationIconStore {
+    fn key(device_id: &str, payload_hash: &str) -> String {
+        format!("{device_id}:{payload_hash}")
+    }
+
+    /// Stores one icon as a PNG data URL and returns the stored copy.
+    pub(crate) fn insert(
+        &mut self,
+        device_id: &str,
+        payload_hash: &str,
+        data_url: String,
+    ) -> Arc<str> {
+        self.insert_within(
+            Self::key(device_id, payload_hash),
+            data_url,
+            MAX_NOTIFICATION_ICON_STORE_BYTES,
+        )
+    }
+
+    pub(crate) fn get(&self, device_id: &str, payload_hash: &str) -> Option<Arc<str>> {
+        self.by_key
+            .get(&Self::key(device_id, payload_hash))
+            .cloned()
+    }
+
+    fn insert_within(&mut self, key: String, data_url: String, budget: usize) -> Arc<str> {
+        if let Some(existing) = self.by_key.get(&key) {
+            return Arc::clone(existing);
+        }
+        let payload: Arc<str> = Arc::from(data_url);
+        self.total_bytes += payload.len();
+        self.by_key.insert(key.clone(), Arc::clone(&payload));
+        self.order.push_back(key);
+        self.trim(budget);
+        payload
+    }
+
+    fn trim(&mut self, budget: usize) {
+        // Keep the newest entry even when it alone exceeds the budget.
+        while self.total_bytes > budget && self.order.len() > 1 {
+            let Some(oldest) = self.order.pop_front() else {
+                break;
+            };
+            if let Some(dropped) = self.by_key.remove(&oldest) {
+                self.total_bytes = self.total_bytes.saturating_sub(dropped.len());
+            }
+        }
+    }
+}
+
 pub struct DeviceEntry {
     pub view: DeviceView,
     pub peer_cert_der: Option<Vec<u8>>,
@@ -427,5 +518,28 @@ mod tests {
         let mut store = AlbumArtStore::default();
         store.insert_within("only".to_string(), "x".repeat(64), 8);
         assert!(store.get("only").is_some());
+    }
+
+    #[test]
+    fn notification_icons_are_keyed_by_device_and_payload_hash() {
+        let mut store = NotificationIconStore::default();
+        store.insert("phone", "aa", "data:image/png;base64,AAAA".to_string());
+        assert!(store.get("phone", "aa").is_some());
+        // The same hash from a different phone is a different icon.
+        assert!(store.get("tablet", "aa").is_none());
+
+        let stored = store.insert("phone", "aa", "data:image/png;base64,BBBB".to_string());
+        assert_eq!(&*stored, "data:image/png;base64,AAAA");
+    }
+
+    #[test]
+    fn notification_icons_evict_the_oldest_entry() {
+        let mut store = NotificationIconStore::default();
+        for hash in ["a", "b", "c"] {
+            store.insert_within(NotificationIconStore::key("phone", hash), "x".repeat(8), 17);
+        }
+        assert!(store.get("phone", "a").is_none());
+        assert!(store.get("phone", "b").is_some());
+        assert!(store.get("phone", "c").is_some());
     }
 }

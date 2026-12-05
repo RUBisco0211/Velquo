@@ -11,6 +11,9 @@ use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
+/// Hard ceiling for any image fetched over an auxiliary payload socket.
+pub(super) const MAX_PAYLOAD_DATA_URL_BYTES: usize = 8 * 1024 * 1024;
+
 impl KdeConnectDaemon {
     pub async fn serve_mac_album_art_to_device(
         self: &Arc<Self>,
@@ -165,10 +168,37 @@ impl KdeConnectDaemon {
         port: u16,
         expected_bytes: usize,
     ) -> Result<String> {
+        self.download_payload_data_url(
+            device_id,
+            peer_ip,
+            port,
+            expected_bytes,
+            MAX_PAYLOAD_DATA_URL_BYTES,
+            "Album art",
+        )
+        .await
+    }
+
+    /// Reads an image payload (album art, notification icon) from the peer's
+    /// auxiliary TLS socket and returns it as a data URL.
+    ///
+    /// `expected_bytes` is the packet's `payloadSize`; the peer closes the socket
+    /// when the transfer is done, so a short read is not an error.
+    #[cfg(target_os = "macos")]
+    pub(crate) async fn download_payload_data_url(
+        &self,
+        device_id: &str,
+        peer_ip: IpAddr,
+        port: u16,
+        expected_bytes: usize,
+        max_bytes: usize,
+        label: &str,
+    ) -> Result<String> {
         let (expected_ip, expected_cert) = self.payload_peer_identity(device_id)?;
         if peer_ip != expected_ip {
             return Err(anyhow!(
-                "Album-art payload peer IP mismatch for device {} (main link {}, payload {})",
+                "{} payload peer IP mismatch for device {} (main link {}, payload {})",
+                label,
                 device_id,
                 expected_ip,
                 peer_ip
@@ -178,8 +208,8 @@ impl KdeConnectDaemon {
         let target = SocketAddr::new(expected_ip, port);
         let tcp = tokio::time::timeout(Duration::from_secs(8), TcpStream::connect(target))
             .await
-            .context("Album art TCP connection timed out")?
-            .context("Album art TCP connection failed")?;
+            .with_context(|| format!("{label} TCP connection timed out"))?
+            .with_context(|| format!("{label} TCP connection failed"))?;
 
         let server_name = ServerName::try_from("kdeconnect.local")
             .unwrap_or_else(|_| ServerName::IpAddress(peer_ip.into()));
@@ -189,8 +219,8 @@ impl KdeConnectDaemon {
             self.tls_connector.connect(server_name, tcp),
         )
         .await
-        .context("Album art TLS handshake timed out")?
-        .context("Album art TLS handshake failed")?;
+        .with_context(|| format!("{label} TLS handshake timed out"))?
+        .with_context(|| format!("{label} TLS handshake failed"))?;
 
         let peer_cert = tls_stream
             .get_ref()
@@ -199,7 +229,7 @@ impl KdeConnectDaemon {
             .and_then(|certs| certs.first());
         Self::verify_pinned_payload_cert(device_id, peer_cert, &expected_cert)?;
 
-        let mut bytes = Vec::with_capacity(expected_bytes.min(5 * 1024 * 1024));
+        let mut bytes = Vec::with_capacity(expected_bytes.min(max_bytes));
         let mut buf = [0u8; 16 * 1024];
         loop {
             let n = tls_stream.read(&mut buf).await?;
@@ -210,13 +240,13 @@ impl KdeConnectDaemon {
             if expected_bytes > 0 && bytes.len() >= expected_bytes {
                 break;
             }
-            if bytes.len() > 8 * 1024 * 1024 {
-                return Err(anyhow!("Album art exceeded max size limit"));
+            if bytes.len() > max_bytes {
+                return Err(anyhow!("{label} exceeded max size limit"));
             }
         }
 
         if bytes.is_empty() {
-            return Err(anyhow!("Received empty album art payload"));
+            return Err(anyhow!("Received empty {label} payload"));
         }
 
         let mime = if bytes.starts_with(b"\x89PNG") {

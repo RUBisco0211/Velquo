@@ -13,16 +13,26 @@ impl KdeConnectDaemon {
         device_name: &str,
         packet: &NetworkPacket,
     ) {
-        if !self.is_device_pause_media_on_calls_allowed(device_id) {
-            return;
-        }
-
         let Some(event) = packet.get_str("event") else {
             return;
         };
         let is_cancel = packet.get_bool("isCancel").unwrap_or(false);
-        let has_contact =
-            packet.get_str("contactName").is_some() || packet.get_str("phoneNumber").is_some();
+        let contact = packet
+            .get_str("contactName")
+            .map(str::trim)
+            .filter(|name| !name.is_empty());
+        let number = packet
+            .get_str("phoneNumber")
+            .map(str::trim)
+            .filter(|number| !number.is_empty());
+        // The phone embeds the caller photo as base64 so the desktop does not
+        // need contact access of its own.
+        let thumbnail = packet
+            .get_str("phoneThumbnail")
+            .map(str::trim)
+            .filter(|data| !data.is_empty())
+            .map(|data| format!("data:image/jpeg;base64,{data}"));
+        let has_contact = contact.is_some() || number.is_some();
 
         log::info!(
             "[telephony] Device '{}' ({}) telephony event='{}' isCancel={} has_contact={}",
@@ -32,6 +42,35 @@ impl KdeConnectDaemon {
             is_cancel,
             has_contact
         );
+
+        // The call surface is independent of the "pause Mac media on calls"
+        // toggle: turning that off should not also silence call notifications.
+        match event {
+            "ringing" if !is_cancel => Self::notify_incoming_call(
+                device_id,
+                device_name,
+                contact,
+                number,
+                thumbnail.as_deref(),
+            ),
+            "talking" if !is_cancel => Self::clear_incoming_call(device_id),
+            "ringing" | "talking" if is_cancel => Self::clear_incoming_call(device_id),
+            "missedCall" if !is_cancel => {
+                Self::clear_incoming_call(device_id);
+                Self::notify_missed_call(
+                    device_id,
+                    device_name,
+                    contact,
+                    number,
+                    thumbnail.as_deref(),
+                );
+            }
+            _ => {}
+        }
+
+        if !self.is_device_pause_media_on_calls_allowed(device_id) {
+            return;
+        }
 
         match event {
             "ringing" | "talking" if !is_cancel => {
@@ -121,6 +160,14 @@ impl KdeConnectDaemon {
         }
     }
 
+    /// Silences the phone's ringtone for the current call. Answering or rejecting
+    /// a call is not exposed by the KDE Connect telephony plugin, so muting is the
+    /// only call action available from the Mac.
+    pub fn send_telephony_mute(&self, device_id: &str) -> anyhow::Result<()> {
+        log::info!("[telephony-out] Requesting ringer mute on '{}'", device_id);
+        self.send_packet_to_device(device_id, &NetworkPacket::telephony_request_mute())
+    }
+
     pub(super) fn schedule_call_media_resume(self: &Arc<Self>, snapshot_seq: u64) {
         let daemon = Arc::clone(self);
         tokio::spawn(async move {
@@ -164,5 +211,17 @@ impl KdeConnectDaemon {
             })
             .await;
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mute_packet_has_the_expected_shape() {
+        let packet = NetworkPacket::telephony_request_mute();
+        assert_eq!(packet.packet_type, "kdeconnect.telephony.request_mute");
+        assert!(packet.body.is_empty());
     }
 }

@@ -251,7 +251,7 @@ impl KdeConnectDaemon {
                     .spawn();
             }
             PACKET_TYPE_NOTIFICATION => {
-                self.handle_notification_packet(device_id, device_name, &packet);
+                self.handle_notification_packet(device_id, device_name, peer_ip, &packet);
             }
             PACKET_TYPE_RUNCOMMAND_REQUEST => {
                 self.handle_runcommand_request(device_id, device_name, &packet);

@@ -19,6 +19,7 @@ pub const PACKET_TYPE_CONNECTIVITY_REPORT_REQUEST: &str = "kdeconnect.connectivi
 pub const PACKET_TYPE_MPRIS: &str = "kdeconnect.mpris";
 pub const PACKET_TYPE_MPRIS_REQUEST: &str = "kdeconnect.mpris.request";
 pub const PACKET_TYPE_TELEPHONY: &str = "kdeconnect.telephony";
+pub const PACKET_TYPE_TELEPHONY_REQUEST_MUTE: &str = "kdeconnect.telephony.request_mute";
 pub const PACKET_TYPE_CLIPBOARD: &str = "kdeconnect.clipboard";
 pub const PACKET_TYPE_CLIPBOARD_CONNECT: &str = "kdeconnect.clipboard.connect";
 pub const PACKET_TYPE_PRESENTER: &str = "kdeconnect.presenter";
@@ -29,6 +30,8 @@ pub const PACKET_TYPE_MOUSEPAD_KEYBOARDSTATE: &str = "kdeconnect.mousepad.keyboa
 pub const PACKET_TYPE_FINDMYPHONE_REQUEST: &str = "kdeconnect.findmyphone.request";
 pub const PACKET_TYPE_NOTIFICATION: &str = "kdeconnect.notification";
 pub const PACKET_TYPE_NOTIFICATION_REQUEST: &str = "kdeconnect.notification.request";
+pub const PACKET_TYPE_NOTIFICATION_ACTION: &str = "kdeconnect.notification.action";
+pub const PACKET_TYPE_NOTIFICATION_REPLY: &str = "kdeconnect.notification.reply";
 pub const PACKET_TYPE_RUNCOMMAND: &str = "kdeconnect.runcommand";
 pub const PACKET_TYPE_RUNCOMMAND_OUTPUT: &str = "kdeconnect.runcommand.output";
 pub const PACKET_TYPE_RUNCOMMAND_REQUEST: &str = "kdeconnect.runcommand.request";
@@ -112,6 +115,9 @@ pub fn supported_outgoing_capabilities() -> Vec<String> {
         PACKET_TYPE_MOUSEPAD_KEYBOARDSTATE.to_string(),
         PACKET_TYPE_FINDMYPHONE_REQUEST.to_string(),
         PACKET_TYPE_NOTIFICATION_REQUEST.to_string(),
+        PACKET_TYPE_NOTIFICATION_ACTION.to_string(),
+        PACKET_TYPE_NOTIFICATION_REPLY.to_string(),
+        PACKET_TYPE_TELEPHONY_REQUEST_MUTE.to_string(),
         PACKET_TYPE_RUNCOMMAND.to_string(),
         PACKET_TYPE_RUNCOMMAND_OUTPUT.to_string(),
         PACKET_TYPE_SFTP_REQUEST.to_string(),
@@ -441,6 +447,28 @@ impl NetworkPacket {
         let mut body = Map::new();
         body.insert("cancel".into(), json!(notification_id));
         Self::new(PACKET_TYPE_NOTIFICATION_REQUEST, body)
+    }
+
+    /// Activates one of the actions the phone offered for a notification.
+    /// The phone matches `action` against the titles it sent in `actions`.
+    pub fn notification_action(notification_id: &str, action: &str) -> Self {
+        let mut body = Map::new();
+        body.insert("key".into(), json!(notification_id));
+        body.insert("action".into(), json!(action));
+        Self::new(PACKET_TYPE_NOTIFICATION_ACTION, body)
+    }
+
+    /// Replies into a repliable notification through the phone's RemoteInput.
+    pub fn notification_reply(request_reply_id: &str, message: &str) -> Self {
+        let mut body = Map::new();
+        body.insert("requestReplyId".into(), json!(request_reply_id));
+        body.insert("message".into(), json!(message));
+        Self::new(PACKET_TYPE_NOTIFICATION_REPLY, body)
+    }
+
+    /// Asks the phone to silence its ringtone for the current incoming call.
+    pub fn telephony_request_mute() -> Self {
+        Self::new(PACKET_TYPE_TELEPHONY_REQUEST_MUTE, Map::new())
     }
 
     pub fn runcommand_list(commands_json: &str) -> Self {

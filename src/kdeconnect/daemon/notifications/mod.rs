@@ -1,9 +1,11 @@
 mod cancel;
 mod format;
+mod icons;
 mod otp;
 use crate::kdeconnect::daemon::*;
 use crate::kdeconnect::packet::*;
 use anyhow::Result;
+use std::net::IpAddr;
 use std::sync::Arc;
 
 impl KdeConnectDaemon {
@@ -36,6 +38,7 @@ impl KdeConnectDaemon {
         self: &Arc<Self>,
         device_id: &str,
         device_name: &str,
+        peer_ip: IpAddr,
         packet: &NetworkPacket,
     ) {
         let is_cancel = packet.get_bool("isCancel").unwrap_or(false);
@@ -80,6 +83,29 @@ impl KdeConnectDaemon {
             .filter(|&t| t > 0)
             .unwrap_or_else(current_millis);
 
+        let actions = format::sanitize_actions(&packet.get_string_list("actions"));
+        // The phone only sends this for notifications that accept a remote reply.
+        let request_reply_id = packet
+            .get_str("requestReplyId")
+            .map(str::trim)
+            .filter(|id| !id.is_empty())
+            .map(str::to_string);
+        let group_name = packet
+            .get_str("groupName")
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+            .map(str::to_string);
+        let conversation = format::parse_conversation(packet.body.get("conversation"));
+        // `payloadHash` is always present when the phone has an icon for this
+        // notification; the bytes themselves are only re-sent when they changed.
+        let icon_key = packet
+            .get_str("payloadHash")
+            .map(str::trim)
+            .filter(|hash| !hash.is_empty())
+            .map(str::to_string);
+
+        self.fetch_notification_icon(device_id, device_name, peer_ip, icon_key.as_deref(), packet);
+
         let combined = format!("{} {} {}", title, text, ticker);
         let otp_code = Self::extract_otp_code(&combined);
 
@@ -96,6 +122,11 @@ impl KdeConnectDaemon {
             is_clearable,
             timestamp_ms,
             otp_code: otp_code.clone(),
+            actions: actions.clone(),
+            request_reply_id: request_reply_id.clone(),
+            group_name,
+            conversation,
+            icon_key,
         };
 
         let incoming_pkg = Self::extract_notif_package(&norm_id).map(|s| s.to_string());
@@ -196,14 +227,64 @@ impl KdeConnectDaemon {
 
         // For non-OTP live, non-silent notifications, show the standard native macOS notification
         if is_new_or_changed && !is_request_answer && !is_silent {
-            Self::show_macos_notification(
+            Self::show_macos_phone_notification(
                 &notif_heading,
                 &notif_body,
-                Some(device_id),
-                Some(&raw_id_original),
-                true,
+                device_id,
+                &raw_id_original,
+                &actions,
+                request_reply_id.as_deref(),
             );
         }
+    }
+
+    /// Activates one of the action buttons the phone offered for a notification.
+    pub fn send_notification_action(
+        &self,
+        device_id: &str,
+        notification_id: &str,
+        action: &str,
+    ) -> Result<()> {
+        log::info!(
+            "[notification-out] Activating action '{}' on a notification from '{}'",
+            action,
+            device_id
+        );
+        self.send_packet_to_device(
+            device_id,
+            &NetworkPacket::notification_action(notification_id, action),
+        )
+    }
+
+    /// Sends reply text into the phone's RemoteInput for a chat notification.
+    pub fn send_notification_reply(
+        &self,
+        device_id: &str,
+        request_reply_id: &str,
+        message: &str,
+    ) -> Result<()> {
+        let message = message.trim();
+        if message.is_empty() {
+            return Ok(());
+        }
+        log::info!(
+            "[notification-out] Sending a {} char reply to '{}'",
+            message.len(),
+            device_id
+        );
+        self.send_packet_to_device(
+            device_id,
+            &NetworkPacket::notification_reply(request_reply_id, message),
+        )
+    }
+
+    /// Decoded PNG data URL for a phone app icon, or `None` while it has not
+    /// been fetched yet or after it fell out of the bounded cache.
+    pub fn get_notification_icon(&self, device_id: &str, icon_key: &str) -> Option<Arc<str>> {
+        self.notification_icon_store
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(device_id, icon_key)
     }
 }
 
@@ -254,6 +335,7 @@ mod tests {
             daemon.handle_notification_packet(
                 "phone",
                 "Phone",
+                std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST),
                 &NetworkPacket::new(PACKET_TYPE_NOTIFICATION, body.as_object().unwrap().clone()),
             );
         }
