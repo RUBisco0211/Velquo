@@ -137,6 +137,7 @@
         "syncNotifications": "同步通知",
         "autoCopyOtp": "自动复制验证码",
         "pauseMediaOnCalls": "通话时暂停媒体",
+        "autoReconnect": "离线时自动重连",
         "unpair": "取消配对"
     },
     "files": {

@@ -112,6 +112,7 @@ pub struct DeviceView {
     pub sync_notifications: bool,
     pub auto_copy_otp: bool,
     pub pause_media_on_calls: bool,
+    pub auto_reconnect: bool,
     pub save_location: String,
     pub notifications: Vec<PhoneNotification>,
     pub run_commands: Vec<RunCommandItem>,
@@ -157,6 +158,12 @@ pub struct TrustedDeviceRecord {
     pub auto_copy_otp: bool,
     #[serde(default = "default_true")]
     pub pause_media_on_calls: bool,
+    /// Whether discovery broadcasts may be sent to look for this device while
+    /// it is offline. Off by default: a device that is gone for good must not
+    /// keep the network busy, because peers treat every broadcast as an
+    /// invitation to reconnect.
+    #[serde(default)]
+    pub auto_reconnect: bool,
     #[serde(default)]
     pub save_location: Option<String>,
     #[serde(default)]
@@ -349,6 +356,7 @@ mod tests {
                 sync_notifications: true,
                 auto_copy_otp: true,
                 pause_media_on_calls: true,
+                auto_reconnect: false,
                 save_location: "/Downloads".into(),
                 notifications: Vec::new(),
                 run_commands: Vec::new(),

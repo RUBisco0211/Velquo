@@ -617,6 +617,7 @@ impl MainView {
                         "notifications" => daemon.set_device_notifications_sync(&id, enabled),
                         "otp" => daemon.set_device_auto_copy_otp(&id, enabled),
                         "calls" => daemon.set_device_pause_media_on_calls(&id, enabled),
+                        "reconnect" => daemon.set_device_auto_reconnect(&id, enabled),
                         _ => Ok(()),
                     },
                     Action::SaveFolder => {
@@ -1771,6 +1772,12 @@ impl MainView {
                 device.pause_media_on_calls,
                 cx,
             ),
+            self.toggle(
+                "reconnect",
+                "deviceSettings.autoReconnect",
+                device.auto_reconnect,
+                cx,
+            ),
         ];
         rows.push(
             design::setting_row(
@@ -2370,6 +2377,7 @@ mod tests {
             sync_notifications: true,
             auto_copy_otp: true,
             pause_media_on_calls: true,
+            auto_reconnect: false,
             save_location: "/Downloads".into(),
             notifications: vec![],
             run_commands: vec![],

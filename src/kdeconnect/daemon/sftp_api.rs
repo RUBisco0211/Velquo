@@ -186,6 +186,7 @@ mod tests {
             sync_notifications: true,
             auto_copy_otp: true,
             pause_media_on_calls: true,
+            auto_reconnect: false,
             save_location: None,
             run_commands: Vec::new(),
             ssh_host_key_fingerprint: fingerprint.map(str::to_string),

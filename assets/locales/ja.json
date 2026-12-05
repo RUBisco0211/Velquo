@@ -137,6 +137,7 @@
         "syncNotifications": "通知を同期",
         "autoCopyOtp": "OTPを自動コピー",
         "pauseMediaOnCalls": "通話時にメディアを一時停止",
+        "autoReconnect": "オフライン時に再接続",
         "unpair": "ペアリング解除"
     },
     "files": {

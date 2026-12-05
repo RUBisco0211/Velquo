@@ -138,6 +138,7 @@
         "syncNotifications": "Sync notifications",
         "autoCopyOtp": "Auto-copy OTPs",
         "pauseMediaOnCalls": "Pause media on calls",
+        "autoReconnect": "Reconnect when offline",
         "unpair": "Unpair"
     },
     "files": {

@@ -59,6 +59,7 @@ impl KdeConnectDaemon {
             saved_sync_notifications,
             saved_auto_copy_otp,
             saved_pause_media_on_calls,
+            saved_auto_reconnect,
             saved_save_location,
             saved_run_commands,
         ) = {
@@ -90,6 +91,7 @@ impl KdeConnectDaemon {
                     rec.sync_notifications,
                     rec.auto_copy_otp,
                     rec.pause_media_on_calls,
+                    rec.auto_reconnect,
                     loc,
                     rec.run_commands.clone(),
                 )
@@ -101,6 +103,7 @@ impl KdeConnectDaemon {
                     true,
                     true,
                     true,
+                    false,
                     default_downloads_str,
                     Vec::new(),
                 )
@@ -232,6 +235,7 @@ impl KdeConnectDaemon {
                         sync_notifications: saved_sync_notifications,
                         auto_copy_otp: saved_auto_copy_otp,
                         pause_media_on_calls: saved_pause_media_on_calls,
+                        auto_reconnect: saved_auto_reconnect,
                         save_location: saved_save_location,
                         notifications: prev_notifications,
                         run_commands: saved_run_commands,

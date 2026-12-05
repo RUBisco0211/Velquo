@@ -117,6 +117,38 @@ impl KdeConnectDaemon {
         Ok(())
     }
 
+    /// Turns automatic discovery broadcasts for one offline device on or off.
+    ///
+    /// Peers answer every broadcast by replacing their link, so this stays opt-in
+    /// per device: a device that will not come back must not keep the whole
+    /// network busy.
+    pub fn set_device_auto_reconnect(&self, device_id: &str, enabled: bool) -> Result<()> {
+        if let Ok(mut devices) = self.devices.lock() {
+            if let Some(entry) = devices.get_mut(device_id) {
+                entry.view.auto_reconnect = enabled;
+                log::info!(
+                    "[discovery] Set auto_reconnect={} for '{}' ({})",
+                    enabled,
+                    entry.view.device_name,
+                    device_id
+                );
+            }
+        }
+
+        {
+            let mut trusted = self
+                .trusted_devices
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            if let Some(rec) = trusted.get_mut(device_id) {
+                rec.auto_reconnect = enabled;
+            }
+        }
+        self.save_trusted_devices();
+        self.notify_ui();
+        Ok(())
+    }
+
     pub fn set_device_presenter(&self, device_id: &str, enabled: bool) -> Result<()> {
         let mut is_online_and_paired = false;
         if let Ok(mut devices) = self.devices.lock() {

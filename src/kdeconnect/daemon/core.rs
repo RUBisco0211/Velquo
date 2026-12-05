@@ -139,6 +139,7 @@ impl KdeConnectDaemon {
                         sync_notifications: rec.sync_notifications,
                         auto_copy_otp: rec.auto_copy_otp,
                         pause_media_on_calls: rec.pause_media_on_calls,
+                        auto_reconnect: rec.auto_reconnect,
                         save_location: device_save_loc,
                         notifications: Vec::new(),
                         run_commands: rec.run_commands.clone(),

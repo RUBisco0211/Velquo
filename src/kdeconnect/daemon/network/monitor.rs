@@ -1,14 +1,21 @@
 use crate::kdeconnect::daemon::*;
 use std::net::Ipv4Addr;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
+
+/// Minimum gap between two automatic discovery broadcasts. Peers answer a
+/// broadcast by opening a fresh link and closing the one they hold, so asking
+/// more often than this tears down working connections for no gain.
+const AUTO_BROADCAST_INTERVAL: Duration = Duration::from_secs(60);
 
 pub(super) fn spawn_network_monitor(daemon: Arc<KdeConnectDaemon>) {
     tokio::spawn(async move {
         // One follow-up broadcast 5s after startup once ARP/mDNS settles
         tokio::time::sleep(Duration::from_secs(5)).await;
+        let mut last_auto_broadcast = Instant::now();
         if daemon.should_auto_broadcast() {
             daemon.broadcast_udp_discovery().await;
+            last_auto_broadcast = Instant::now();
         }
 
         let mut last_ips: Vec<Ipv4Addr> = KdeConnectDaemon::get_local_ipv4s()
@@ -53,11 +60,15 @@ pub(super) fn spawn_network_monitor(daemon: Arc<KdeConnectDaemon>) {
                 last_ips = current_ips;
                 daemon.notify_ui();
                 daemon.broadcast_udp_discovery().await;
-            } else if daemon.should_auto_broadcast() {
+                last_auto_broadcast = Instant::now();
+            } else if daemon.should_auto_broadcast()
+                && last_auto_broadcast.elapsed() >= AUTO_BROADCAST_INTERVAL
+            {
                 log::debug!(
-                    "[udp] Auto-broadcasting discovery (waiting for offline/unconnected devices)"
+                    "[udp] Auto-broadcasting discovery (a paired device asked to be found while offline)"
                 );
                 daemon.broadcast_udp_discovery().await;
+                last_auto_broadcast = Instant::now();
             }
         }
     });

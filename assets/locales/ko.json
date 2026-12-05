@@ -137,6 +137,7 @@
         "syncNotifications": "알림 동기화",
         "autoCopyOtp": "OTP 자동 복사",
         "pauseMediaOnCalls": "통화 중 미디어 일시정지",
+        "autoReconnect": "오프라인일 때 다시 연결",
         "unpair": "페어링 해제"
     },
     "files": {

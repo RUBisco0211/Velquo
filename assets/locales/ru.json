@@ -140,6 +140,7 @@
         "syncNotifications": "Синхронизация уведомлений",
         "autoCopyOtp": "Автокопирование кодов OTP",
         "pauseMediaOnCalls": "Пауза медиа при звонках",
+        "autoReconnect": "Переподключаться в офлайне",
         "unpair": "Отвязать"
     },
     "files": {
