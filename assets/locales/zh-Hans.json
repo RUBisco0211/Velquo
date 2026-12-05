@@ -81,7 +81,10 @@
         "sending": "发送中",
         "receiving": "接收中",
         "failed": "失败",
-        "received": "已接收"
+        "received": "已接收",
+        "historyTitle": "最近的传输",
+        "openLocation": "打开位置",
+        "openLocationFailed": "无法打开位置：文件可能已被移动或删除"
     },
     "quickActions": {
         "title": "快捷操作",

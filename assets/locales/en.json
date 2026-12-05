@@ -82,7 +82,10 @@
         "sending": "Sending",
         "receiving": "Receiving",
         "failed": "Failed",
-        "received": "Received"
+        "received": "Received",
+        "historyTitle": "Recent transfers",
+        "openLocation": "Open location",
+        "openLocationFailed": "Can't open this location — the file may have been moved or deleted"
     },
     "quickActions": {
         "title": "Quick actions",

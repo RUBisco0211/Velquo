@@ -22,7 +22,13 @@ use gpui_kit::{
     },
     *,
 };
-use std::{collections::HashSet, future::Future, path::PathBuf, sync::Arc, time::Duration};
+use std::{
+    collections::HashSet,
+    future::Future,
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::Duration,
+};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Route {
@@ -166,6 +172,9 @@ pub struct MainView {
     pub route: Route,
     devices: Vec<DeviceView>,
     transfers: Vec<TransferItem>,
+    /// Transfer ids whose failure the user has already been told about, so a
+    /// toast is shown once per failed transfer instead of in every refresh.
+    reported_failures: HashSet<String>,
     host: HostInfo,
     paired_ids: HashSet<String>,
     ip: Entity<InputState>,
@@ -332,6 +341,7 @@ impl MainView {
             route: initial,
             devices,
             transfers,
+            reported_failures: HashSet::new(),
             host,
             paired_ids,
             ip,
@@ -409,6 +419,32 @@ impl MainView {
             .map(|d| d.device_id.clone())
             .collect();
         self.transfers = self.daemon.get_transfers_list();
+        let live: HashSet<String> = self
+            .transfers
+            .iter()
+            .map(|transfer| transfer.id.clone())
+            .collect();
+        self.reported_failures.retain(|id| live.contains(id));
+        let newly_failed: Vec<(String, String)> = self
+            .transfers
+            .iter()
+            .filter(|transfer| {
+                transfer.status == "Failed" && !self.reported_failures.contains(&transfer.id)
+            })
+            .map(|transfer| {
+                (
+                    transfer.id.clone(),
+                    transfer
+                        .error
+                        .clone()
+                        .unwrap_or_else(|| tr("transfer.failed")),
+                )
+            })
+            .collect();
+        for (transfer_id, message) in newly_failed {
+            self.reported_failures.insert(transfer_id);
+            design::report_error(message, self.window, cx);
+        }
         self.host = self.daemon.get_host_info();
         if !self.selected().is_some_and(|d| d.reachable) {
             self.remote_open = false;
@@ -905,73 +941,9 @@ impl MainView {
             ));
         }
         let has_available = !available.is_empty();
-        let mut device_rows = v_flex().w_full();
+        let mut device_rows = v_flex().w_full().gap(design::space::GROUP);
         for device in available {
-            let id = &device.device_id;
-            let mut card = v_flex()
-                .w_full()
-                .gap(design::space::GROUP)
-                .py(design::space::GROUP)
-                .border_b_1()
-                .border_color(cx.theme().border)
-                .child(
-                    div()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(device.device_name.clone()),
-                )
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(cx.theme().muted_foreground)
-                        .child(format!("{} · {}", device.device_type, device.address)),
-                );
-            if let Some(key) = &device.verification_key {
-                card = card.child(
-                    div()
-                        .text_sm()
-                        .font_family(cx.theme().mono_font_family.clone())
-                        .child(key.clone()),
-                );
-            }
-            card = card.child(match device.pair_state {
-                PairState::Requested => h_flex()
-                    .gap(design::space::RELATED)
-                    .child(tr("pair.confirmOnDevice"))
-                    .child(self.button(
-                        SharedString::from(format!("cancel-{id}")),
-                        tr("common.cancel"),
-                        Action::Reject(id.clone()),
-                        cx,
-                    )),
-                PairState::RequestedByPeer => h_flex()
-                    .gap(design::space::RELATED)
-                    .child(tr("pair.incomingRequest"))
-                    .child(
-                        self.button(
-                            SharedString::from(format!("accept-{id}")),
-                            tr("pair.accept"),
-                            Action::Accept(id.clone()),
-                            cx,
-                        )
-                        .primary(),
-                    )
-                    .child(self.button(
-                        SharedString::from(format!("reject-{id}")),
-                        tr("pair.reject"),
-                        Action::Reject(id.clone()),
-                        cx,
-                    )),
-                _ => h_flex().child(
-                    self.button(
-                        SharedString::from(format!("pair-{id}")),
-                        tr("pair.pair"),
-                        Action::Pair(id.clone()),
-                        cx,
-                    )
-                    .primary(),
-                ),
-            });
-            device_rows = device_rows.child(card);
+            device_rows = device_rows.child(self.pair_device_card(device, cx));
         }
         if has_available {
             content = content.child(device_rows);
@@ -988,6 +960,98 @@ impl MainView {
                     ),
                 cx,
             ))
+            .into_any_element()
+    }
+
+    /// One discovered device, whether it is waiting to be paired or waiting on a
+    /// pairing decision, as the same card: identity on the left, the action that
+    /// moves it forward on the right.
+    fn pair_device_card(&self, device: &DeviceView, cx: &Context<Self>) -> AnyElement {
+        let id = device.device_id.clone();
+        let mut identity = v_flex()
+            .flex_1()
+            .min_w_0()
+            .gap(design::space::TIGHT)
+            .child(
+                div()
+                    .truncate()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(device.device_name.clone()),
+            )
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(format!("{} · {}", device.device_type, device.address)),
+            );
+        if let Some(key) = &device.verification_key {
+            identity = identity.child(
+                div()
+                    .text_sm()
+                    .font_family(cx.theme().mono_font_family.clone())
+                    .child(key.clone()),
+            );
+        }
+        let mut actions = h_flex()
+            .flex_shrink_0()
+            .items_center()
+            .gap(design::space::RELATED);
+        actions = match device.pair_state {
+            PairState::Requested => {
+                identity = identity.child(design::muted(tr("pair.confirmOnDevice"), cx));
+                actions.child(self.button(
+                    SharedString::from(format!("cancel-{id}")),
+                    tr("common.cancel"),
+                    Action::Reject(id.clone()),
+                    cx,
+                ))
+            }
+            PairState::RequestedByPeer => {
+                identity = identity.child(
+                    div()
+                        .text_xs()
+                        .text_color(cx.theme().primary)
+                        .child(tr("pair.incomingRequest")),
+                );
+                actions
+                    .child(
+                        self.button(
+                            SharedString::from(format!("accept-{id}")),
+                            tr("pair.accept"),
+                            Action::Accept(id.clone()),
+                            cx,
+                        )
+                        .primary(),
+                    )
+                    .child(self.button(
+                        SharedString::from(format!("reject-{id}")),
+                        tr("pair.reject"),
+                        Action::Reject(id.clone()),
+                        cx,
+                    ))
+            }
+            _ => actions.child(
+                self.button(
+                    SharedString::from(format!("pair-{id}")),
+                    tr("pair.pair"),
+                    Action::Pair(id.clone()),
+                    cx,
+                )
+                .primary(),
+            ),
+        };
+        design::panel(cx)
+            .gap(design::space::RELATED)
+            .child(
+                h_flex()
+                    .w_full()
+                    .min_w_0()
+                    .items_center()
+                    .justify_between()
+                    .gap(design::space::SECTION)
+                    .child(identity)
+                    .child(actions),
+            )
             .into_any_element()
     }
 
@@ -1072,267 +1136,105 @@ impl MainView {
             .into_any_element()
     }
 
+    /// One transfer entry in the received-file timeline: name, state, and the
+    /// button that reveals the saved file.
+    fn transfer_card(&self, transfer: &TransferItem, cx: &Context<Self>) -> Div {
+        let in_progress = transfer.status == "InProgress";
+        let percent = if transfer.status == "Completed" {
+            100
+        } else {
+            transfer
+                .transferred_bytes
+                .saturating_mul(100)
+                .checked_div(transfer.total_bytes)
+                .unwrap_or(0)
+                .min(100)
+        };
+        let detail = if in_progress {
+            format!(
+                "{} · {} / {} · {}%",
+                transfer_status_label(&transfer.status, &transfer.direction),
+                bytes(transfer.transferred_bytes),
+                bytes(transfer.total_bytes),
+                percent
+            )
+        } else {
+            format!(
+                "{} · {}",
+                transfer_status_label(&transfer.status, &transfer.direction),
+                bytes(transfer.total_bytes)
+            )
+        };
+
+        design::panel(cx)
+            .gap(design::space::RELATED)
+            .child(
+                h_flex()
+                    .min_w_0()
+                    .gap(design::space::RELATED)
+                    .justify_between()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .font_weight(FontWeight::MEDIUM)
+                            .child(transfer.filename.clone()),
+                    )
+                    .children(transfer.saved_path.as_ref().map(|path| {
+                        self.button(
+                            SharedString::from(format!("reveal-{}", transfer.id)),
+                            tr("transfer.openLocation"),
+                            Action::Copy(path.clone()),
+                            cx,
+                        )
+                        .icon(AppIcon::FolderOpen)
+                        .on_click(cx.listener({
+                            let path = PathBuf::from(path);
+                            move |this, _, _, cx| this.open_saved_location(&path, cx)
+                        }))
+                    })),
+            )
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(detail),
+            )
+            .when(in_progress, |card| {
+                card.child(
+                    div()
+                        .h_1()
+                        .w_full()
+                        .rounded_full()
+                        .bg(cx.theme().muted)
+                        .child(
+                            div()
+                                .h_full()
+                                .w(relative(percent as f32 / 100.))
+                                .bg(cx.theme().primary),
+                        ),
+                )
+            })
+    }
+
+    /// Reveals a saved file in Finder, or says why it cannot when the file was
+    /// moved or deleted after the transfer finished. Errors belong in a toast,
+    /// never in the timeline entry.
+    fn open_saved_location(&mut self, path: &Path, cx: &mut Context<Self>) {
+        if path.exists() {
+            cx.reveal_path(path);
+        } else {
+            design::report_error(tr("transfer.openLocationFailed"), self.window, cx);
+        }
+    }
+
     fn control_page(&self, device: &DeviceView, cx: &Context<Self>) -> AnyElement {
         let mut content = design::page().child(design::status_section(
             self.device_header(device, false, cx),
             cx,
         ));
-        if let Some(media) = device
-            .now_playing
-            .as_ref()
-            .filter(|m| device.reachable && !m.title.is_empty())
-        {
-            let position = (media.position_ms
-                + if media.is_playing {
-                    (current_millis() - media.position_updated_at_ms).max(0)
-                } else {
-                    0
-                })
-            .clamp(0, media.length_ms.max(0));
-            content = content.child(
-                design::panel(cx)
-                    .child(
-                        h_flex()
-                            .min_w_0()
-                            .justify_between()
-                            .gap(design::space::RELATED)
-                            .children(self.artwork.as_ref().map(|image| {
-                                img(image.cover.clone())
-                                    .size_12()
-                                    .rounded(cx.theme().radius_tokens().lg)
-                                    .object_fit(ObjectFit::Cover)
-                            }))
-                            .child(
-                                v_flex()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .gap(design::space::TIGHT)
-                                    .child(
-                                        div()
-                                            .font_weight(FontWeight::MEDIUM)
-                                            .truncate()
-                                            .child(media.title.clone()),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_xs()
-                                            .truncate()
-                                            .text_color(cx.theme().muted_foreground)
-                                            .child(media_subtitle(
-                                                &media.artist,
-                                                &media.album,
-                                                &media.player,
-                                            )),
-                                    ),
-                            )
-                            .child(
-                                design::icon_button(
-                                    "previous",
-                                    AppIcon::SkipBack,
-                                    tr("media.previousTrack"),
-                                )
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.act(Action::Media("Previous"), window, cx)
-                                }))
-                                .disabled(!media.can_go_previous),
-                            )
-                            .child(
-                                Button::new("play")
-                                    .with_size(design::CONTROL_SIZE)
-                                    .primary()
-                                    .rounded_full()
-                                    .accessibility_label(tr(if media.is_playing {
-                                        "media.pause"
-                                    } else {
-                                        "media.play"
-                                    }))
-                                    .tooltip(tr(if media.is_playing {
-                                        "media.pause"
-                                    } else {
-                                        "media.play"
-                                    }))
-                                    .icon(if media.is_playing {
-                                        AppIcon::Pause
-                                    } else {
-                                        AppIcon::Play
-                                    })
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.act(Action::Media("PlayPause"), window, cx)
-                                    }))
-                                    .disabled(if media.is_playing {
-                                        !media.can_pause
-                                    } else {
-                                        !media.can_play
-                                    }),
-                            )
-                            .child(
-                                design::icon_button(
-                                    "next",
-                                    AppIcon::SkipForward,
-                                    tr("media.nextTrack"),
-                                )
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.act(Action::Media("Next"), window, cx)
-                                }))
-                                .disabled(!media.can_go_next),
-                            ),
-                    )
-                    .child(
-                        h_flex()
-                            .gap(design::space::RELATED)
-                            .child(duration(position))
-                            .child(Slider::new(&self.seek).disabled(!media.can_seek).flex_1())
-                            .child(duration(media.length_ms)),
-                    ),
-            );
-        }
         let online = device.reachable;
-        content = content.child(
-            Button::new("file-drop")
-                .with_size(design::CONTROL_SIZE)
-                .w_full()
-                .h_auto()
-                .min_h(px(96.))
-                .px_4()
-                .py_4()
-                .rounded(cx.theme().radius_tokens().lg)
-                .border_1()
-                .border_color(design::surface_border(cx))
-                .border_dashed()
-                .bg(design::surface_background(cx))
-                .disabled(!online || self.busy)
-                .accessibility_label(tr_with(
-                    "drop.dropFilesToSend",
-                    &[("device", &device.device_name)],
-                ))
-                .child(
-                    h_flex()
-                        .w_full()
-                        .min_w_0()
-                        .gap(design::space::GROUP)
-                        .child(
-                            h_flex()
-                                .size_10()
-                                .flex_shrink_0()
-                                .justify_center()
-                                .rounded(cx.theme().radius_tokens().lg)
-                                .bg(cx.theme().primary.opacity(0.08))
-                                .child(
-                                    Icon::new(AppIcon::Upload)
-                                        .with_size(design::CONTROL_SIZE)
-                                        .text_color(if online {
-                                            cx.theme().primary
-                                        } else {
-                                            cx.theme().muted_foreground
-                                        }),
-                                ),
-                        )
-                        .child(
-                            v_flex()
-                                .flex_1()
-                                .min_w_0()
-                                .gap(design::space::TIGHT)
-                                .text_left()
-                                .child(div().truncate().font_weight(FontWeight::MEDIUM).child(
-                                    tr_with(
-                                        "drop.dropFilesToSend",
-                                        &[("device", &device.device_name)],
-                                    ),
-                                ))
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(cx.theme().muted_foreground)
-                                        .child(tr("drop.orClickToBrowse")),
-                                ),
-                        ),
-                )
-                .when(online && !self.busy, |button| {
-                    button.drag_over::<ExternalPaths>(|style, _, _, cx| {
-                        style
-                            .border_color(cx.theme().primary)
-                            .bg(cx.theme().primary.opacity(0.08))
-                    })
-                })
-                .on_click(
-                    cx.listener(|this, _, window, cx| this.act(Action::PickFiles, window, cx)),
-                )
-                .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
-                    this.send_paths(paths.paths().to_vec(), cx)
-                })),
-        );
-        let mut transfers = v_flex().w_full();
-        let mut has_transfers = false;
-        for transfer in self
-            .transfers
-            .iter()
-            .filter(|t| t.device_id == device.device_id && t.kind == "File")
-            .take(6)
-        {
-            let percent = if transfer.status == "Completed" {
-                100
-            } else {
-                transfer
-                    .transferred_bytes
-                    .saturating_mul(100)
-                    .checked_div(transfer.total_bytes)
-                    .unwrap_or(0)
-                    .min(100)
-            };
-            has_transfers = true;
-            transfers = transfers.child(
-                v_flex()
-                    .w_full()
-                    .gap(design::space::RELATED)
-                    .py_2()
-                    .text_xs()
-                    .child(format!(
-                        "{} · {} · {} / {} · {}%",
-                        transfer.filename,
-                        transfer_status_label(&transfer.status, &transfer.direction),
-                        bytes(transfer.transferred_bytes),
-                        bytes(transfer.total_bytes),
-                        percent
-                    ))
-                    .children(transfer.error.as_ref().map(|error| {
-                        div()
-                            .min_w_0()
-                            .text_xs()
-                            .text_color(cx.theme().danger)
-                            .line_clamp(2)
-                            .child(error.clone())
-                    }))
-                    .children(transfer.saved_path.as_ref().map(|path| {
-                        self.button(
-                            SharedString::from(format!("reveal-{}", transfer.id)),
-                            tr("files.savedReveal"),
-                            Action::Copy(path.clone()),
-                            cx,
-                        )
-                        .icon(AppIcon::FolderOpen)
-                        .on_click({
-                            let path = PathBuf::from(path);
-                            move |_, _, cx| cx.reveal_path(&path)
-                        })
-                    }))
-                    .child(
-                        div()
-                            .h_1()
-                            .w_full()
-                            .rounded_full()
-                            .bg(cx.theme().muted)
-                            .child(
-                                div()
-                                    .h_full()
-                                    .w(relative(percent as f32 / 100.))
-                                    .bg(cx.theme().primary),
-                            ),
-                    ),
-            );
-        }
-        if has_transfers {
-            content = content.child(transfers);
-        }
         let quick_actions = h_flex()
             .w_full()
             .min_w_0()
@@ -1460,6 +1362,224 @@ impl MainView {
                         cx,
                     ))),
             );
+        }
+        if let Some(media) = device
+            .now_playing
+            .as_ref()
+            .filter(|m| device.reachable && !m.title.is_empty())
+        {
+            let position = (media.position_ms
+                + if media.is_playing {
+                    (current_millis() - media.position_updated_at_ms).max(0)
+                } else {
+                    0
+                })
+            .clamp(0, media.length_ms.max(0));
+            content = content.child(
+                design::panel(cx)
+                    .child(
+                        h_flex()
+                            .min_w_0()
+                            .justify_between()
+                            .gap(design::space::RELATED)
+                            .children(self.artwork.as_ref().map(|image| {
+                                img(image.cover.clone())
+                                    .size_12()
+                                    .rounded(cx.theme().radius_tokens().lg)
+                                    .object_fit(ObjectFit::Cover)
+                            }))
+                            .child(
+                                v_flex()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .gap(design::space::TIGHT)
+                                    .child(
+                                        div()
+                                            .font_weight(FontWeight::MEDIUM)
+                                            .truncate()
+                                            .child(media.title.clone()),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .truncate()
+                                            .text_color(cx.theme().muted_foreground)
+                                            .child(media_subtitle(
+                                                &media.artist,
+                                                &media.album,
+                                                &media.player,
+                                            )),
+                                    ),
+                            )
+                            .child(
+                                design::icon_button(
+                                    "previous",
+                                    AppIcon::SkipBack,
+                                    tr("media.previousTrack"),
+                                )
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.act(Action::Media("Previous"), window, cx)
+                                }))
+                                .disabled(!media.can_go_previous),
+                            )
+                            .child(
+                                Button::new("play")
+                                    .with_size(design::CONTROL_SIZE)
+                                    .primary()
+                                    .rounded_full()
+                                    .accessibility_label(tr(if media.is_playing {
+                                        "media.pause"
+                                    } else {
+                                        "media.play"
+                                    }))
+                                    .tooltip(tr(if media.is_playing {
+                                        "media.pause"
+                                    } else {
+                                        "media.play"
+                                    }))
+                                    .icon(if media.is_playing {
+                                        AppIcon::Pause
+                                    } else {
+                                        AppIcon::Play
+                                    })
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.act(Action::Media("PlayPause"), window, cx)
+                                    }))
+                                    .disabled(if media.is_playing {
+                                        !media.can_pause
+                                    } else {
+                                        !media.can_play
+                                    }),
+                            )
+                            .child(
+                                design::icon_button(
+                                    "next",
+                                    AppIcon::SkipForward,
+                                    tr("media.nextTrack"),
+                                )
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.act(Action::Media("Next"), window, cx)
+                                }))
+                                .disabled(!media.can_go_next),
+                            ),
+                    )
+                    .child(
+                        h_flex()
+                            .gap(design::space::RELATED)
+                            .child(duration(position))
+                            .child(Slider::new(&self.seek).disabled(!media.can_seek).flex_1())
+                            .child(duration(media.length_ms)),
+                    ),
+            );
+        }
+        content = content.child(
+            Button::new("file-drop")
+                .with_size(design::CONTROL_SIZE)
+                .w_full()
+                .h_auto()
+                .min_h(px(96.))
+                .px_4()
+                .py_4()
+                .rounded(cx.theme().radius_tokens().lg)
+                .border_1()
+                .border_color(design::surface_border(cx))
+                .border_dashed()
+                .bg(design::surface_background(cx))
+                .disabled(!online || self.busy)
+                .accessibility_label(tr_with(
+                    "drop.dropFilesToSend",
+                    &[("device", &device.device_name)],
+                ))
+                .child(
+                    h_flex()
+                        .w_full()
+                        .min_w_0()
+                        .gap(design::space::GROUP)
+                        .child(
+                            h_flex()
+                                .size_10()
+                                .flex_shrink_0()
+                                .justify_center()
+                                .rounded(cx.theme().radius_tokens().lg)
+                                .bg(cx.theme().primary.opacity(0.08))
+                                .child(
+                                    Icon::new(AppIcon::Upload)
+                                        .with_size(design::CONTROL_SIZE)
+                                        .text_color(if online {
+                                            cx.theme().primary
+                                        } else {
+                                            cx.theme().muted_foreground
+                                        }),
+                                ),
+                        )
+                        .child(
+                            v_flex()
+                                .flex_1()
+                                .min_w_0()
+                                .gap(design::space::TIGHT)
+                                .text_left()
+                                .child(div().truncate().font_weight(FontWeight::MEDIUM).child(
+                                    tr_with(
+                                        "drop.dropFilesToSend",
+                                        &[("device", &device.device_name)],
+                                    ),
+                                ))
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(cx.theme().muted_foreground)
+                                        .child(tr("drop.orClickToBrowse")),
+                                ),
+                        ),
+                )
+                .when(online && !self.busy, |button| {
+                    button.drag_over::<ExternalPaths>(|style, _, _, cx| {
+                        style
+                            .border_color(cx.theme().primary)
+                            .bg(cx.theme().primary.opacity(0.08))
+                    })
+                })
+                .on_click(
+                    cx.listener(|this, _, window, cx| this.act(Action::PickFiles, window, cx)),
+                )
+                .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
+                    this.send_paths(paths.paths().to_vec(), cx)
+                })),
+        );
+        let received: Vec<_> = self
+            .transfers
+            .iter()
+            .filter(|transfer| transfer.device_id == device.device_id && transfer.kind == "File")
+            .take(6)
+            .collect();
+        if !received.is_empty() {
+            let today = chrono::Local::now().date_naive();
+            let stamps: Vec<_> = received
+                .iter()
+                .map(|transfer| notification_timeline::stamp(transfer.timestamp_ms, today))
+                .collect();
+            let mut timeline = v_flex().w_full();
+            for (index, transfer) in received.iter().enumerate() {
+                let stamp = &stamps[index];
+                let first = index == 0 || stamps[index - 1].date != stamp.date;
+                let last = index + 1 == stamps.len() || stamps[index + 1].date != stamp.date;
+                if first {
+                    timeline = timeline.child(
+                        div()
+                            .pb(design::space::GROUP)
+                            .when(index > 0, |header| header.pt(design::space::SECTION))
+                            .child(design::heading(stamp.label.clone(), cx)),
+                    );
+                }
+                timeline = timeline.child(notification_timeline::entry(
+                    stamp.time.clone(),
+                    self.transfer_card(transfer, cx),
+                    first,
+                    last,
+                    cx,
+                ));
+            }
+            content = content.child(design::section(tr("transfer.historyTitle"), timeline, cx));
         }
         let mut notifications = v_flex().w_full();
         if device.notifications.is_empty() {
@@ -1964,6 +2084,12 @@ impl Render for MainView {
                     .relative()
                     .overflow_hidden()
                     .when_some(backdrop, |pane, artwork| {
+                        // The section hairline is a bare 1px line under an
+                        // arbitrary cover colour, so the wash is faded into
+                        // `background` before it: the cover keeps its colour in
+                        // the header and never reaches the divider.
+                        let scrim_top = cx.theme().background.opacity(0.55);
+                        let scrim_solid = cx.theme().background;
                         pane.child(
                             img(artwork.backdrop.clone())
                                 .absolute()
@@ -1973,6 +2099,15 @@ impl Render for MainView {
                                 .h(px(480.))
                                 .object_fit(ObjectFit::Fill)
                                 .opacity(if cx.theme().is_dark() { 0.35 } else { 0.42 }),
+                        )
+                        .child(
+                            div().absolute().top_0().left_0().w_full().h(px(480.)).bg(
+                                linear_gradient(
+                                    180.,
+                                    linear_color_stop(scrim_top, 0.),
+                                    linear_color_stop(scrim_solid, 0.32),
+                                ),
+                            ),
                         )
                     })
                     .child(
