@@ -83,6 +83,15 @@ pub(crate) fn apply_accent(cx: &mut App) {
     });
 }
 
+pub(crate) fn apply_shape(cx: &mut App) {
+    // Every radius token is derived from these two values, so one bump here
+    // rounds panels, buttons, inputs, cards and notifications together.
+    Theme::update(cx, |theme| {
+        theme.radius = px(8.);
+        theme.radius_lg = px(12.);
+    });
+}
+
 pub fn button(
     id: impl Into<ElementId>,
     label: impl Into<SharedString>,

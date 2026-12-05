@@ -100,6 +100,7 @@ pub(crate) fn sync(cx: &mut App) {
     let mode = preference(cx).resolved(cx.window_appearance());
     Theme::change(mode, None, cx);
     crate::ui::design::apply_accent(cx);
+    crate::ui::design::apply_shape(cx);
 }
 
 pub fn observe_window(window: &mut Window, cx: &mut App) {
